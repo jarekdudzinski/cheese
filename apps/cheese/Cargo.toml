@@ -1,11 +1,11 @@
 [package]
-name = "logi-profiles"
+name = "cheese"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-logi-engine.workspace = true
-logi-ui-egui.workspace = true
+cheese-engine.workspace = true
+cheese-ui-egui.workspace = true
 
 [lints]
 workspace = true

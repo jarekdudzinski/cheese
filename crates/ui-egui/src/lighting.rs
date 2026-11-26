@@ -1,8 +1,8 @@
 //! The lighting section: effect, colours, cycle time and brightness.
 
+use cheese_core::profile::{Lighting, MAX_PERIOD_MS, MIN_PERIOD_MS, Rgb};
+use cheese_engine::Command;
 use eframe::egui::{self, ComboBox, Grid, Ui};
-use logi_core::profile::{Lighting, MAX_PERIOD_MS, MIN_PERIOD_MS, Rgb};
-use logi_engine::Command;
 
 /// Colour, speed and brightness carried over when switching effects, so
 /// trying another effect does not lose the colour.

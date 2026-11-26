@@ -1,16 +1,16 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/ui-egui", "apps/logi-profiles"]
+members = ["crates/core", "crates/engine", "crates/ui-egui", "apps/cheese"]
 
 [workspace.package]
-version = "0.4.2"
+version = "0.4.5"
 edition = "2024"
 
 # One place for every version; crates write `rustix.workspace = true`.
 [workspace.dependencies]
-logi-core = { path = "crates/core" }
-logi-engine = { path = "crates/engine" }
-logi-ui-egui = { path = "crates/ui-egui" }
+cheese-core = { path = "crates/core" }
+cheese-engine = { path = "crates/engine" }
+cheese-ui-egui = { path = "crates/ui-egui" }
 directories = "6.0.0"
 eframe = "0.37.0"
 rfd = "0.18.0"

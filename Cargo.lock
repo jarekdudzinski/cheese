@@ -594,6 +594,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "cheese"
+version = "0.4.5"
+dependencies = [
+ "cheese-engine",
+ "cheese-ui-egui",
+]
+
+[[package]]
+name = "cheese-core"
+version = "0.4.5"
+
+[[package]]
+name = "cheese-engine"
+version = "0.4.5"
+dependencies = [
+ "cheese-core",
+ "directories",
+ "rustix 1.1.6",
+]
+
+[[package]]
+name = "cheese-ui-egui"
+version = "0.4.5"
+dependencies = [
+ "cheese-core",
+ "cheese-engine",
+ "eframe",
+ "rfd",
+]
+
+[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1778,37 +1809,6 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
-
-[[package]]
-name = "logi-core"
-version = "0.4.2"
-
-[[package]]
-name = "logi-engine"
-version = "0.4.2"
-dependencies = [
- "directories",
- "logi-core",
- "rustix 1.1.6",
-]
-
-[[package]]
-name = "logi-profiles"
-version = "0.4.2"
-dependencies = [
- "logi-engine",
- "logi-ui-egui",
-]
-
-[[package]]
-name = "logi-ui-egui"
-version = "0.4.2"
-dependencies = [
- "eframe",
- "logi-core",
- "logi-engine",
- "rfd",
-]
 
 [[package]]
 name = "memchr"

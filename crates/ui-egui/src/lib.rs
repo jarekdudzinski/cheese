@@ -7,9 +7,9 @@ mod settings;
 use std::sync::Arc;
 
 use buttons::{IdentifyView, buttons_column};
+use cheese_core::profile::Profile;
+use cheese_engine::{Busy, Command, Engine, ProfileSource, Wake, platform};
 use eframe::egui::{self, ComboBox, RichText, Ui};
-use logi_core::profile::Profile;
-use logi_engine::{Busy, Command, Engine, ProfileSource, Wake, platform};
 use settings::settings_column;
 
 const INITIAL_WINDOW_SIZE: [f32; 2] = [1180.0, 560.0];
@@ -20,6 +20,7 @@ pub fn run(make_engine: impl FnOnce(Wake) -> Engine) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
+            .with_app_id(platform::APP_ID)
             .with_inner_size(INITIAL_WINDOW_SIZE),
         ..Default::default()
     };
@@ -246,7 +247,7 @@ impl App {
                     let response = ui.add(
                         egui::TextEdit::singleline(edit)
                             .hint_text(format!("Profile {}", index + 1))
-                            .char_limit(logi_core::profile::NAME_UNITS)
+                            .char_limit(cheese_core::profile::NAME_UNITS)
                             .desired_width(220.0),
                     );
                     if response.changed() {

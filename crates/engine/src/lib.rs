@@ -15,7 +15,7 @@ mod tests;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
-use logi_core::profile::{
+use cheese_core::profile::{
     self, Binding, DPI_STEPS, DirectoryEntry, Lighting, Profile, RateSlot, build_directory,
 };
 

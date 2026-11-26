@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Cheese
+GenericName=Mouse Settings
+Comment=Edit the profiles stored in a Logitech mouse: DPI, buttons, lighting
+Exec=cheese
+Icon=cheese-mouse
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=mouse;logitech;dpi;buttons;profiles;
+StartupWMClass=cheese-mouse

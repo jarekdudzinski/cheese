@@ -13,9 +13,9 @@ use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
-use logi_core::dpi::DpiRanges;
-use logi_core::hidpp::{self, Reply, Request, feature};
-use logi_core::profile::{
+use cheese_core::dpi::DpiRanges;
+use cheese_core::hidpp::{self, Reply, Request, feature};
+use cheese_core::profile::{
     self, DIRECTORY_SECTOR, Profile, ROM_DIRECTORY_SECTOR, RateSlot, parse_directory, sector_crc_ok,
 };
 
@@ -561,7 +561,7 @@ impl Mouse {
 /// The mouse's profile memory, from the 0x8100 description.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MemoryInfo {
-    /// Profile format id; see `logi_core::profile::check_memory`.
+    /// Profile format id; see `cheese_core::profile::check_memory`.
     pub format: u8,
     /// User profile slots (sectors 1 to `profile_count`).
     pub profile_count: usize,

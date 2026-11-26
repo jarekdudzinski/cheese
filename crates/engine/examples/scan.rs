@@ -3,8 +3,8 @@
 use std::io;
 use std::time::Duration;
 
-use logi_engine::Transport;
-use logi_engine::device::Mouse;
+use cheese_engine::Transport;
+use cheese_engine::device::Mouse;
 
 struct Traced(Box<dyn Transport>);
 
@@ -32,7 +32,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn main() {
-    let discovery = logi_engine::platform::discover();
+    let discovery = cheese_engine::platform::discover();
     println!("problems: {:?}", discovery.problems);
     for node in discovery.nodes {
         let mut traced = Traced(node.transport);

@@ -1,10 +1,10 @@
 //! The right editor column: what each button does, and identifying which
 //! physical button is which.
 
+use cheese_core::profile::{Binding, MAX_MOUSE_BUTTON, Profile, Special, modifier};
+use cheese_core::{binding_label, keys, mouse_button_name};
+use cheese_engine::{Command, MouseState};
 use eframe::egui::{self, ComboBox, Grid, RichText, Ui};
-use logi_core::profile::{Binding, MAX_MOUSE_BUTTON, Profile, Special, modifier};
-use logi_core::{binding_label, keys, mouse_button_name};
-use logi_engine::{Command, MouseState};
 
 /// Mouse buttons offered in the "Mouse button" list (1 = left).
 const OFFERED_MOUSE_BUTTONS: u8 = 8;

@@ -1,5 +1,5 @@
 [package]
-name = "logi-core"
+name = "cheese-core"
 version.workspace = true
 edition.workspace = true
 

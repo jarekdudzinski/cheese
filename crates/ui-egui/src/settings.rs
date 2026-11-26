@@ -1,8 +1,8 @@
 //! The left editor column: DPI steps, report rates and lighting.
 
+use cheese_core::profile::{Binding, DPI_STEPS, Profile, Special};
+use cheese_engine::{Command, MouseState};
 use eframe::egui::{self, ComboBox, DragValue, Grid, RichText, Ui};
-use logi_core::profile::{Binding, DPI_STEPS, Profile, Special};
-use logi_engine::{Command, MouseState};
 
 use crate::lighting::lighting_editor;
 

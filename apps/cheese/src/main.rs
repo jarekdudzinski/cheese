@@ -4,13 +4,13 @@
 use std::backtrace::Backtrace;
 use std::path::PathBuf;
 
-use logi_engine::{Engine, log, platform};
+use cheese_engine::{Engine, log, platform};
 
 fn main() {
     let settings_dir = platform::settings_dir();
     install_panic_hook(settings_dir.clone());
 
-    if let Err(e) = logi_ui_egui::run(Engine::with_system_devices) {
+    if let Err(e) = cheese_ui_egui::run(Engine::with_system_devices) {
         let message = format!(
             "The window could not be opened: {e}\n\nThis usually means no usable graphics driver was found."
         );
@@ -18,7 +18,7 @@ fn main() {
             log::append(dir, &message);
         }
         eprintln!("{message}");
-        logi_ui_egui::show_startup_error(&message);
+        cheese_ui_egui::show_startup_error(&message);
     }
 }
 

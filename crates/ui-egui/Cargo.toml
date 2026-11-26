@@ -1,11 +1,11 @@
 [package]
-name = "logi-ui-egui"
+name = "cheese-ui-egui"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-logi-core.workspace = true
-logi-engine.workspace = true
+cheese-core.workspace = true
+cheese-engine.workspace = true
 eframe.workspace = true
 rfd.workspace = true
 

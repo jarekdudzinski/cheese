@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <!-- A bite out of the top edge (from the tip to the back): a mouse
+         was here. The circles sit on that edge, so they cut the outline
+         instead of punching a hole through the middle. -->
+    <mask id="bite">
+      <rect width="256" height="256" fill="#fff"/>
+      <circle cx="92" cy="106" r="13" fill="#000"/>
+      <circle cx="112" cy="99" r="11" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#bite)">
+    <!-- front face -->
+    <path d="M20 138 L236 122 L236 200 L20 178 Z" fill="#f2b82e"/>
+    <!-- top face -->
+    <path d="M20 138 L204 62 L236 122 Z" fill="#ffd95c"/>
+    <!-- rind along the back -->
+    <path d="M204 62 L236 122 L236 200 L226 196 L226 126 L198 72 Z" fill="#e8962a"/>
+    <!-- holes -->
+    <ellipse cx="150" cy="104" rx="16" ry="7" fill="#e3a72a"/>
+    <ellipse cx="190" cy="96" rx="9" ry="4" fill="#e3a72a"/>
+    <circle cx="164" cy="160" r="15" fill="#d8961f"/>
+    <circle cx="206" cy="174" r="9" fill="#d8961f"/>
+    <circle cx="66" cy="158" r="7" fill="#d8961f"/>
+    <circle cx="118" cy="168" r="6" fill="#d8961f"/>
+  </g>
+</svg>

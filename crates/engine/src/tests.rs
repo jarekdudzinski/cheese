@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use logi_core::profile::{
+use cheese_core::profile::{
     Binding, DIRECTORY_SECTOR, Lighting, Special, parse_directory, sector_crc_ok,
 };
 

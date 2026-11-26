@@ -1,10 +1,10 @@
 [package]
-name = "logi-engine"
+name = "cheese-engine"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-logi-core.workspace = true
+cheese-core.workspace = true
 directories.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

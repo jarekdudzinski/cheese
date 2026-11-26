@@ -10,11 +10,16 @@ use std::path::PathBuf;
 use crate::Discovery;
 
 /// The app's name as shown to the user and used for its settings folder.
-pub const APP_NAME: &str = "Logi Profiles";
+pub const APP_NAME: &str = "Cheese";
 
-/// The folder for the log: `%APPDATA%\Logi Profiles` on Windows,
-/// `~/Library/Application Support/Logi Profiles` on macOS,
-/// `~/.config/logi-profiles` on Linux. `None` if the OS reports no home.
+/// The window's app id (Wayland) and class (X11). It names the launcher
+/// entry and icon (`cheese-mouse.desktop`), and differs from plain
+/// "cheese", which GNOME's webcam app uses.
+pub const APP_ID: &str = "cheese-mouse";
+
+/// The folder for the log: `%APPDATA%\Cheese` on Windows,
+/// `~/Library/Application Support/Cheese` on macOS,
+/// `~/.config/cheese` on Linux. `None` if the OS reports no home.
 pub fn settings_dir() -> Option<PathBuf> {
     let base = directories::BaseDirs::new()?;
     let name = if cfg!(any(target_os = "windows", target_os = "macos")) {
@@ -48,7 +53,7 @@ mod linux {
     use std::path::Path;
     use std::time::Duration;
 
-    use logi_core::hidpp;
+    use cheese_core::hidpp;
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
     use crate::Discovery;

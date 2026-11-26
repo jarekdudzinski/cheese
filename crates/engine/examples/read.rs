@@ -1,13 +1,13 @@
 //! Reads the connected mice and prints their profiles; changes nothing.
-//! `cargo run -p logi-engine --example read [-- --hex]`; `--hex` also
+//! `cargo run -p cheese-engine --example read [-- --hex]`; `--hex` also
 //! prints each profile sector, for working out a new profile format.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use logi_core::binding_label;
-use logi_core::profile::DPI_STEPS;
-use logi_engine::Engine;
+use cheese_core::binding_label;
+use cheese_core::profile::DPI_STEPS;
+use cheese_engine::Engine;
 
 fn wait(engine: &mut Engine) {
     let start = Instant::now();
@@ -22,7 +22,7 @@ fn main() {
     wait(&mut engine);
     print_mouse(&engine);
     for i in 1..engine.mice().len() {
-        engine.execute(logi_engine::Command::SelectMouse(i));
+        engine.execute(cheese_engine::Command::SelectMouse(i));
         wait(&mut engine);
         println!();
         print_mouse(&engine);
