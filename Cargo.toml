@@ -5,6 +5,8 @@ members = ["crates/core", "crates/engine", "crates/ui-egui", "apps/cheese"]
 [workspace.package]
 version = "0.4.5"
 edition = "2024"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/jarekdudzinski/cheese"
 
 # One place for every version; crates write `rustix.workspace = true`.
 [workspace.dependencies]
