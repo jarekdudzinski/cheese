@@ -17,7 +17,7 @@ Cheese edits the profiles stored inside a Logitech mouse: DPI steps, buttons, re
 ## Supported mice
 
 | Mouse | Profile format |
-|---|---|---|
+|---|---|
 | G305 X Superlight (Lightspeed) | 7 |
 | G305 Lightspeed | 3 |
 
