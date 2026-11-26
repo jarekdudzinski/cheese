@@ -1,0 +1,641 @@
+//! Engine tests against a simulated G305 X behind a receiver.
+
+use std::collections::{HashMap, VecDeque};
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use logi_core::profile::{
+    Binding, DIRECTORY_SECTOR, Lighting, Special, parse_directory, sector_crc_ok,
+};
+
+use super::*;
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const SECTOR: usize = 255;
+const FACTORY_SECTOR: u16 = 0x0101;
+
+/// The G305 X Superlight's factory profile, as read from the device.
+const FACTORY: &str = concat!(
+    "0303000020032003 00b004b004004006 4006006009600900 800c800c00000000",
+    "00ff00ffffffffff ffffffff3c002c01 8001000180010002 8001000480010008",
+    "8001001090050000 ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff 183fe1fffeabfd1b 5864000000000000",
+    "00000000000019fe abfd0000000fa064 0000000000000000 0000000000ffff",
+);
+/// The G305's factory profile (format 3).
+const G305_FACTORY: &str = concat!(
+    "0101009001200340 06800c0000ffffff ff00ffffffffffff ffffffffffffffff",
+    "8001000180010002 8001000480010008 8001001090050000 ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff 0000000000001f40 0000000000000000",
+    "001f40000000ffff ffffffffffffffff ffffffffffffffff ffffffffffffff",
+);
+/// Its DPI list, three pages joined.
+const DPI_LIST: &str =
+    "0064e00100c8e00201f4e00503e8e00a07d0e0141388e0322710e0644e20e07d7d00e0c8abe00000";
+
+fn hex(text: &str) -> Vec<u8> {
+    let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
+    digits
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
+}
+
+/// What the simulated mouse holds; shared so tests can look inside.
+struct FakeMouse {
+    features: Vec<u16>,
+    /// Profile slots and the description reply's other fields.
+    profile_count: u8,
+    format: u8,
+    memory: HashMap<u16, Vec<u8>>,
+    current: u16,
+    mode: u8,
+    /// (sector, bytes promised, bytes received) of a write in progress.
+    writing: Option<(u16, usize, Vec<u8>)>,
+    /// Sectors written, in order.
+    written: Vec<u16>,
+    /// Button reporting (0x8110) is on.
+    spying: bool,
+    /// Button-spy events still to send: the two mask bytes.
+    spy_events: VecDeque<[u8; 2]>,
+}
+
+impl FakeMouse {
+    /// A G305: format 3, one user profile, the older features.
+    fn g305() -> Self {
+        let mut mouse = Self::new();
+        mouse.features = vec![0x0000, 0x0001, 0x0005, 0x1000, 0x2201, 0x8060, 0x8100];
+        mouse.format = 3;
+        mouse.profile_count = 1;
+        mouse.memory.insert(FACTORY_SECTOR, hex(G305_FACTORY));
+        mouse
+    }
+
+    fn new() -> Self {
+        let mut rom_directory = vec![0xff; SECTOR];
+        rom_directory[..4].copy_from_slice(&[0x01, 0x01, 0x01, 0xff]);
+        let memory = HashMap::from([(0x0100, rom_directory), (FACTORY_SECTOR, hex(FACTORY))]);
+        Self {
+            features: vec![
+                0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071,
+            ],
+            format: 7,
+            profile_count: 5,
+            memory,
+            current: FACTORY_SECTOR,
+            mode: 1,
+            writing: None,
+            written: Vec::new(),
+            spying: false,
+            spy_events: VecDeque::new(),
+        }
+    }
+
+    fn sector(&self, sector: u16) -> Vec<u8> {
+        self.memory
+            .get(&sector)
+            .cloned()
+            .unwrap_or_else(|| vec![0xff; SECTOR])
+    }
+
+    /// The answer to one request, as the receiver would send it.
+    fn answer(&mut self, request: &[u8]) -> Vec<u8> {
+        let (device, index, function_byte) = (request[1], request[2], request[3]);
+        let params = &request[4..];
+        let error_v1 = |code| vec![0x10, device, 0x8f, index, function_byte, code, 0];
+        let error_v2 = |code| {
+            let mut r = vec![0x11, device, 0xff, index, function_byte, code];
+            r.resize(20, 0);
+            r
+        };
+        if device == 0xff {
+            return error_v1(0x01);
+        }
+        if device != 1 {
+            return error_v1(0x09);
+        }
+        let Some(&feature) = self.features.get(usize::from(index)) else {
+            return error_v2(0x06);
+        };
+        let function = function_byte >> 4;
+        let be16 = |at: usize| u16::from_be_bytes([params[at], params[at + 1]]);
+        let data: Result<Vec<u8>, u8> = match (feature, function) {
+            (0x0000, 0) => {
+                let id = be16(0);
+                Ok(vec![
+                    self.features.iter().position(|&f| f == id).unwrap_or(0) as u8,
+                ])
+            }
+            (0x0000, 1) => Ok(vec![4, 2, params[2]]),
+            (0x0005, 0) => Ok(vec![17]),
+            (0x0005, 1) => {
+                let name = b"G305 X SUPERLIGHT";
+                Ok(name[usize::from(params[0]).min(name.len())..].to_vec())
+            }
+            (0x1004, 1) => Ok(vec![61, 4]),
+            (0x2202, 2) => {
+                let list = hex(DPI_LIST);
+                let page = usize::from(params[2]);
+                let mut out = vec![params[0], params[1], params[2]];
+                out.extend(list.iter().skip(page * 13).take(13));
+                Ok(out)
+            }
+            (0x8061, 0) => Ok(vec![0, if params[0] == 1 { 0x7f } else { 0x0f }]),
+            (0x8100, 0) => Ok(vec![
+                1,
+                self.format,
+                1,
+                self.profile_count,
+                1,
+                6,
+                16,
+                0x00,
+                0xff,
+                0x0a,
+                4,
+            ]),
+            // The G305's older features.
+            (0x1000, 0) => Ok(vec![90, 50, 0]),
+            (0x2201, 1) => Ok(vec![0, 0x00, 0xc8, 0xe0, 0x32, 0x2e, 0xe0, 0, 0]),
+            (0x8060, 0) => Ok(vec![0x8b]),
+            (0x8100, 1) => {
+                self.mode = params[0];
+                Ok(vec![])
+            }
+            (0x8100, 2) => Ok(vec![self.mode]),
+            (0x8100, 3) => {
+                let sector = be16(0);
+                let listed = parse_directory(&self.sector(DIRECTORY_SECTOR))
+                    .iter()
+                    .any(|e| e.sector == sector);
+                let valid =
+                    sector == FACTORY_SECTOR || (listed && sector_crc_ok(&self.sector(sector)));
+                if valid {
+                    self.current = sector;
+                    Ok(vec![])
+                } else {
+                    Err(0x02)
+                }
+            }
+            (0x8110, 1) => {
+                self.spying = true;
+                Ok(vec![])
+            }
+            (0x8110, 2) => {
+                self.spying = false;
+                Ok(vec![])
+            }
+            (0x8100, 4) => Ok(self.current.to_be_bytes().to_vec()),
+            (0x8100, 5) => {
+                let (sector, at) = (be16(0), usize::from(be16(2)));
+                if at + 16 > SECTOR {
+                    Err(0x02)
+                } else {
+                    Ok(self.sector(sector)[at..at + 16].to_vec())
+                }
+            }
+            (0x8100, 6) => {
+                self.writing = Some((be16(0), usize::from(be16(4)), Vec::new()));
+                Ok(vec![])
+            }
+            (0x8100, 7) => match &mut self.writing {
+                Some((_, _, buffer)) => {
+                    buffer.extend_from_slice(&params[..16]);
+                    Ok(vec![])
+                }
+                None => Err(0x05),
+            },
+            (0x8100, 8) => match self.writing.take() {
+                Some((sector, count, mut buffer)) if buffer.len() >= count => {
+                    buffer.truncate(count);
+                    self.memory.insert(sector, buffer);
+                    self.written.push(sector);
+                    Ok(vec![])
+                }
+                _ => Err(0x05),
+            },
+            _ => Err(0x07),
+        };
+        match data {
+            Ok(mut data) => {
+                let mut reply = vec![0x11, device, index, function_byte];
+                data.resize(16, 0);
+                reply.extend(data);
+                reply
+            }
+            Err(code) => error_v2(code),
+        }
+    }
+}
+
+struct FakeTransport {
+    mouse: Arc<Mutex<FakeMouse>>,
+    pending: VecDeque<Vec<u8>>,
+}
+
+impl Transport for FakeTransport {
+    fn write(&mut self, report: &[u8]) -> io::Result<()> {
+        // A notification first, as a real receiver sends them at any time.
+        self.pending.push_back(vec![0x11, 1, 0x08, 0x00, 61, 0, 0]);
+        let answer = self.mouse.lock().unwrap().answer(report);
+        self.pending.push_back(answer);
+        Ok(())
+    }
+
+    fn read(&mut self, _timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+        if let Some(report) = self.pending.pop_front() {
+            return Ok(Some(report));
+        }
+        let mut mouse = self.mouse.lock().unwrap();
+        let index = mouse.features.iter().position(|&f| f == 0x8110);
+        if mouse.spying
+            && let (Some(index), Some(mask)) = (index, mouse.spy_events.pop_front())
+        {
+            let mut event = vec![0x11, 1, index as u8, 0x00, mask[0], mask[1]];
+            event.resize(20, 0);
+            return Ok(Some(event));
+        }
+        // Nothing to say; a real device would make the caller wait.
+        drop(mouse);
+        thread::sleep(Duration::from_millis(1));
+        Ok(None)
+    }
+}
+
+fn engine_with(mouse: FakeMouse) -> (Engine, Arc<Mutex<FakeMouse>>) {
+    let mouse = Arc::new(Mutex::new(mouse));
+    let shared = mouse.clone();
+    let discover: Discover = Box::new(move || Discovery {
+        nodes: vec![Node {
+            label: "fake".to_owned(),
+            transport: Box::new(FakeTransport {
+                mouse: shared.clone(),
+                pending: VecDeque::new(),
+            }),
+        }],
+        problems: Vec::new(),
+    });
+    let mut engine = Engine::new(discover, Arc::new(|| {}));
+    wait_until(&mut engine, |e| e.busy().is_none());
+    (engine, mouse)
+}
+
+fn loaded() -> (Engine, Arc<Mutex<FakeMouse>>) {
+    let (engine, mouse) = engine_with(FakeMouse::new());
+    assert!(engine.mouse().is_some(), "error: {:?}", engine.error());
+    (engine, mouse)
+}
+
+fn wait_until(engine: &mut Engine, done: impl Fn(&Engine) -> bool) {
+    let start = Instant::now();
+    loop {
+        engine.tick();
+        if done(engine) {
+            return;
+        }
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "timed out waiting for the engine"
+        );
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn run(engine: &mut Engine, command: Command) {
+    engine.execute(command);
+    wait_until(engine, |e| e.busy().is_none());
+}
+
+fn dpis(engine: &Engine, slot: usize) -> Vec<u16> {
+    let p = engine.draft(slot).unwrap();
+    (0..DPI_STEPS).map(|i| p.dpi_step(i).x).collect()
+}
+
+#[test]
+fn the_mouse_is_found_and_read_with_its_factory_profile() {
+    let (engine, _) = loaded();
+    let state = engine.mouse().unwrap();
+    assert_eq!(state.name, "G305 X SUPERLIGHT");
+    assert_eq!(state.battery, Some(61));
+    assert_eq!(state.memory.button_count, 6);
+    assert_eq!(state.slots.len(), 5);
+    assert!(state.slots.iter().all(|s| s.profile.is_none()));
+    assert_eq!(state.factory[0].0, FACTORY_SECTOR);
+    assert_eq!(state.dpi_ranges.as_ref().unwrap().max(), 44000);
+    assert_eq!(
+        state.report_rates[0],
+        (
+            RateSlot::Wireless,
+            vec![125, 250, 500, 1000, 2000, 4000, 8000]
+        )
+    );
+    assert_eq!(engine.mice().len(), 1);
+    assert!(!engine.is_dirty());
+}
+
+#[test]
+fn a_new_profile_is_saved_and_put_to_use() {
+    let (mut engine, mouse) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SetDpi {
+        step: 0,
+        dpi: Some(900),
+    });
+    assert!(engine.is_dirty());
+    run(&mut engine, Command::Save);
+
+    assert_eq!(engine.error(), None);
+    let fake = mouse.lock().unwrap();
+    assert_eq!(fake.written, [1, DIRECTORY_SECTOR]);
+    assert!(sector_crc_ok(&fake.sector(1)));
+    assert_eq!(fake.current, 1);
+    drop(fake);
+    // The reload shows what the mouse now holds.
+    assert!(!engine.is_dirty());
+    assert_eq!(engine.mouse().unwrap().active_sector, 1);
+    assert_eq!(dpis(&engine, 0), [900, 1200, 1600, 2400, 3200]);
+}
+
+#[test]
+fn dpi_steps_can_be_switched_off_but_one_always_stays() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    for step in [0, 2, 3, 4] {
+        engine.execute(Command::SetDpi { step, dpi: None });
+    }
+    assert_eq!(dpis(&engine, 0), [0, 1200, 0, 0, 0]);
+    // The default and shift steps moved off the switched-off first step.
+    assert_eq!(engine.draft(0).unwrap().default_dpi(), 1);
+    assert_eq!(engine.draft(0).unwrap().shift_dpi(), 1);
+    engine.execute(Command::SetDpi { step: 1, dpi: None });
+    assert_eq!(dpis(&engine, 0), [0, 1200, 0, 0, 0]);
+    // A switched-off step cannot become the default.
+    engine.execute(Command::SetDefaultDpi(3));
+    assert_eq!(engine.draft(0).unwrap().default_dpi(), 1);
+    // Switching a step back on is setting a value.
+    engine.execute(Command::SetDpi {
+        step: 3,
+        dpi: Some(400),
+    });
+    engine.execute(Command::SetDefaultDpi(3));
+    assert_eq!(engine.draft(0).unwrap().default_dpi(), 3);
+}
+
+#[test]
+fn dpi_values_snap_to_what_the_sensor_accepts() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    for (asked, got) in [(1234, 1230), (5, 100), (60000, 44000)] {
+        engine.execute(Command::SetDpi {
+            step: 0,
+            dpi: Some(asked),
+        });
+        assert_eq!(dpis(&engine, 0)[0], got);
+    }
+}
+
+#[test]
+fn only_the_mouses_own_buttons_can_be_bound() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    let key = Binding::Key {
+        modifiers: 0,
+        key: 0x2c,
+    };
+    engine.execute(Command::SetButton {
+        button: 5,
+        binding: key,
+    });
+    engine.execute(Command::SetButton {
+        button: 6,
+        binding: key,
+    });
+    engine.execute(Command::SetButton {
+        button: 3,
+        binding: Binding::Mouse(40),
+    });
+    let p = engine.draft(0).unwrap();
+    assert_eq!(p.button(5), key);
+    assert_eq!(p.button(6), Binding::Unassigned);
+    assert_eq!(p.button(3), Binding::Mouse(4));
+    assert_eq!(p.button(0), Binding::Mouse(1));
+}
+
+#[test]
+fn revert_drops_every_unsaved_change() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SelectSlot(1));
+    engine.execute(Command::CreateProfile(ProfileSource::Slot(0)));
+    assert!(engine.slot_dirty(0) && engine.slot_dirty(1));
+    engine.execute(Command::Revert);
+    assert!(!engine.is_dirty());
+    assert!(engine.draft(0).is_none() && engine.draft(1).is_none());
+}
+
+#[test]
+fn clearing_the_profile_in_use_switches_to_another() {
+    let (mut engine, mouse) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SelectSlot(1));
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SetDpi {
+        step: 0,
+        dpi: Some(400),
+    });
+    run(&mut engine, Command::Save);
+    // Saving with the factory profile in use switched to the selected slot.
+    assert_eq!(mouse.lock().unwrap().current, 2);
+
+    run(&mut engine, Command::ClearProfile);
+    run(&mut engine, Command::Save);
+    assert_eq!(engine.error(), None);
+    let fake = mouse.lock().unwrap();
+    let listed: Vec<u16> = parse_directory(&fake.sector(DIRECTORY_SECTOR))
+        .iter()
+        .map(|e| e.sector)
+        .collect();
+    assert_eq!(listed, [1]);
+    assert_eq!(fake.current, 1);
+    drop(fake);
+    assert!(engine.mouse().unwrap().slots[1].profile.is_none());
+}
+
+#[test]
+fn activate_switches_the_mouse_to_a_saved_profile_only() {
+    let (mut engine, mouse) = loaded();
+    run(&mut engine, Command::Activate);
+    assert_eq!(mouse.lock().unwrap().current, FACTORY_SECTOR);
+    mouse.lock().unwrap().mode = 2;
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    run(&mut engine, Command::Save);
+    run(&mut engine, Command::Activate);
+    let fake = mouse.lock().unwrap();
+    assert_eq!((fake.current, fake.mode), (1, 1));
+}
+
+#[test]
+fn a_profile_name_and_enabled_flag_are_saved() {
+    let (mut engine, mouse) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SetName("  Work  ".to_owned()));
+    engine.execute(Command::SetEnabled(false));
+    engine.execute(Command::SetButton {
+        button: 5,
+        binding: Binding::Special(Special::DpiShift),
+    });
+    run(&mut engine, Command::Save);
+    assert_eq!(engine.draft(0).unwrap().name(), "Work");
+    assert!(!engine.draft_enabled(0));
+    let entries = parse_directory(&mouse.lock().unwrap().sector(DIRECTORY_SECTOR));
+    assert!(!entries[0].enabled);
+}
+
+#[test]
+fn an_unknown_profile_format_is_reported_not_edited() {
+    let mut fake = FakeMouse::new();
+    fake.format = 4;
+    let (engine, _) = engine_with(fake);
+    assert!(engine.mouse().is_none());
+    assert!(engine.error().unwrap().contains("format 4"));
+}
+
+#[test]
+fn without_mice_the_problems_are_shown() {
+    let discover: Discover = Box::new(|| Discovery {
+        nodes: Vec::new(),
+        problems: vec!["No permission".to_owned()],
+    });
+    let mut engine = Engine::new(discover, Arc::new(|| {}));
+    wait_until(&mut engine, |e| e.busy().is_none());
+    assert!(engine.mice().is_empty());
+    assert_eq!(engine.problems(), ["No permission"]);
+    // Commands about a profile do nothing without a mouse.
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::Save);
+    assert!(engine.busy().is_none() && engine.draft(0).is_none());
+}
+
+#[test]
+fn commands_wait_while_the_mouse_is_busy() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::Rescan);
+    engine.execute(Command::SelectSlot(3));
+    assert_eq!(engine.busy(), Some(Busy::Scanning));
+    wait_until(&mut engine, |e| e.busy().is_none());
+    assert_eq!(engine.selected_slot(), 0);
+}
+
+#[test]
+fn the_light_can_be_changed_but_not_to_an_unknown_effect() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    let red = Lighting::Static {
+        colour: [255, 0, 0],
+    };
+    engine.execute(Command::SetLighting(red));
+    engine.execute(Command::SetLighting(Lighting::Other([0x15; 11])));
+    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    run(&mut engine, Command::Save);
+    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+}
+
+#[test]
+fn a_g305_is_read_and_edited_through_its_older_features() {
+    let (mut engine, mouse) = engine_with(FakeMouse::g305());
+    let state = engine.mouse().expect("the G305 loads");
+    assert_eq!(state.slots.len(), 1);
+    assert_eq!(state.battery, Some(90));
+    let ranges = state.dpi_ranges.clone().unwrap();
+    assert_eq!((ranges.min(), ranges.max()), (200, 12000));
+    assert_eq!(
+        state.report_rates,
+        [(RateSlot::Single, vec![1000, 500, 250, 125])]
+    );
+
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    assert_eq!(dpis(&engine, 0), [400, 800, 1600, 3200, 0]);
+    engine.execute(Command::SetDpi {
+        step: 4,
+        dpi: Some(6423),
+    });
+    engine.execute(Command::SetReportRate {
+        slot: RateSlot::Single,
+        hz: 500,
+    });
+    // Neither a rate the G305 lacks nor a slot it does not have.
+    engine.execute(Command::SetReportRate {
+        slot: RateSlot::Single,
+        hz: 8000,
+    });
+    engine.execute(Command::SetReportRate {
+        slot: RateSlot::Wireless,
+        hz: 125,
+    });
+    engine.execute(Command::SetLighting(Lighting::Off));
+    run(&mut engine, Command::Save);
+
+    assert_eq!(engine.error(), None);
+    assert_eq!(dpis(&engine, 0), [400, 800, 1600, 3200, 6400]);
+    let p = engine.draft(0).unwrap();
+    assert_eq!(p.report_rate_hz(RateSlot::Single), Some(500));
+    // The lighting block was left as it was.
+    assert_eq!(p.to_sector()[208..252], hex(G305_FACTORY)[208..252]);
+    assert_eq!(mouse.lock().unwrap().current, 1);
+}
+
+#[test]
+fn identifying_highlights_pressed_buttons_and_allows_edits_meanwhile() {
+    let (mut engine, mouse) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::StartIdentify);
+    assert_eq!(engine.busy(), Some(Busy::Identifying));
+    wait_until(&mut engine, |_| mouse.lock().unwrap().spying);
+
+    mouse.lock().unwrap().spy_events.push_back([0x00, 0x20]);
+    wait_until(&mut engine, |e| e.held_buttons() == [5]);
+    assert_eq!(engine.last_pressed(), Some(5));
+    mouse.lock().unwrap().spy_events.push_back([0x00, 0x00]);
+    wait_until(&mut engine, |e| e.held_buttons().is_empty());
+    assert_eq!(engine.last_pressed(), Some(5));
+
+    // Edits work; saving waits until identifying ends.
+    engine.execute(Command::SetButton {
+        button: 5,
+        binding: Binding::Mouse(3),
+    });
+    assert_eq!(engine.draft(0).unwrap().button(5), Binding::Mouse(3));
+    engine.execute(Command::Save);
+    assert_eq!(engine.busy(), Some(Busy::Identifying));
+
+    engine.execute(Command::StopIdentify);
+    wait_until(&mut engine, |e| e.busy().is_none());
+    assert!(!mouse.lock().unwrap().spying);
+    assert_eq!(engine.error(), None);
+    assert_eq!(engine.last_pressed(), None);
+    assert!(engine.is_dirty());
+}
+
+#[test]
+fn closing_the_app_while_identifying_stops_the_mouses_reporting() {
+    let (mut engine, mouse) = loaded();
+    engine.execute(Command::StartIdentify);
+    wait_until(&mut engine, |_| mouse.lock().unwrap().spying);
+    drop(engine);
+    let start = Instant::now();
+    while mouse.lock().unwrap().spying {
+        assert!(start.elapsed() < TIMEOUT, "reporting was never stopped");
+        thread::sleep(Duration::from_millis(2));
+    }
+}

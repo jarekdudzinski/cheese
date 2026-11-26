@@ -1,0 +1,5 @@
+# Lets the logged-in user open Logitech receivers and mice (HID++) without root.
+# Most desktops already grant this; install only if the app reports "No permission":
+#   sudo cp 70-logi-profiles.rules /etc/udev/rules.d/ && sudo udevadm control --reload
+# then plug the receiver in again.
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="046d", TAG+="uaccess"

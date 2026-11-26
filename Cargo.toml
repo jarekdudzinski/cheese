@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/engine", "crates/ui-egui", "apps/logi-profiles"]
+
+[workspace.package]
+version = "0.4.2"
+edition = "2024"
+
+# One place for every version; crates write `rustix.workspace = true`.
+[workspace.dependencies]
+logi-core = { path = "crates/core" }
+logi-engine = { path = "crates/engine" }
+logi-ui-egui = { path = "crates/ui-egui" }
+directories = "6.0.0"
+eframe = "0.37.0"
+rfd = "0.18.0"
+rustix = { version = "1.1.5", default-features = false, features = ["std", "event"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# Dependencies optimized in debug builds. This does not cover workspace members.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

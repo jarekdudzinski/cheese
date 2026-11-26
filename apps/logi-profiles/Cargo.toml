@@ -1,0 +1,11 @@
+[package]
+name = "logi-profiles"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+logi-engine.workspace = true
+logi-ui-egui.workspace = true
+
+[lints]
+workspace = true

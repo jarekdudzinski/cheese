@@ -1,0 +1,13 @@
+[package]
+name = "logi-ui-egui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+logi-core.workspace = true
+logi-engine.workspace = true
+eframe.workspace = true
+rfd.workspace = true
+
+[lints]
+workspace = true

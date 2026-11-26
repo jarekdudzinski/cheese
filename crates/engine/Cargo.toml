@@ -1,0 +1,14 @@
+[package]
+name = "logi-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+logi-core.workspace = true
+directories.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true
