@@ -35,6 +35,11 @@ mkdir -p "$DIR/usr/bin"
 cp "$TARGET_DIR/release/cheese" "$DIR/usr/bin/cheese"
 cp packaging/linux/cheese-mouse.svg "$DIR/cheese-mouse.svg"
 cp packaging/linux/cheese-mouse.desktop "$DIR/cheese-mouse.desktop"
+# Licence notices travel with the binary: Cheese's own and every crate's.
+mkdir -p "$DIR/usr/share/doc/cheese"
+cp LICENSE "$DIR/usr/share/doc/cheese/LICENSE"
+python3 -I packaging/third-party-licenses.py x86_64-unknown-linux-gnu \
+  "$DIR/usr/share/doc/cheese/THIRD-PARTY-LICENSES.txt"
 cat > "$DIR/AppRun" <<'RUN'
 #!/bin/sh
 exec "$(dirname "$(readlink -f "$0")")/usr/bin/cheese" "$@"
