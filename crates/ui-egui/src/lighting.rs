@@ -1,6 +1,6 @@
 //! The lighting section: effect, colours, cycle time and brightness.
 
-use cheese_core::profile::{Lighting, LightingFeature, MAX_PERIOD_MS, MIN_PERIOD_MS, Rgb};
+use cheese_core::profile::{Light, Lighting, MAX_PERIOD_MS, MIN_PERIOD_MS, Rgb};
 use cheese_engine::Command;
 use eframe::egui::{self, ComboBox, Grid, Ui};
 
@@ -38,7 +38,7 @@ fn lighting_name(lighting: Lighting) -> &'static str {
 
 pub(crate) fn lighting_editor(
     ui: &mut Ui,
-    feature: LightingFeature,
+    light: Light,
     lighting: Lighting,
     commands: &mut Vec<Command>,
 ) {
@@ -66,7 +66,7 @@ pub(crate) fn lighting_editor(
             ComboBox::from_id_salt("effect")
                 .selected_text(lighting_name(lighting))
                 .show_ui(ui, |ui| {
-                    for choice in choices.into_iter().filter(|&c| feature.offers(c)) {
+                    for choice in choices.into_iter().filter(|&c| light.offers(c)) {
                         let current =
                             std::mem::discriminant(&choice) == std::mem::discriminant(&lighting);
                         if ui

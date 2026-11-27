@@ -40,6 +40,17 @@ const G305_FACTORY: &str = concat!(
     "ffffffffffffffff ffffffffffffffff 0000000000001f40 0000000000000000",
     "001f40000000ffff ffffffffffffffff ffffffffffffffff ffffffffffffff",
 );
+/// The G102 LIGHTSYNC's factory profile (format 4).
+const G102_FACTORY: &str = concat!(
+    "0101009001200340 06800c0000ffffff ff00ffffffffffff ffffffffffffffff",
+    "8001000180010002 8001000480010008 800100109005ffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+    "ffffffffffffffff ffffffffffffffff 0400000000000040 01001f0400000000",
+    "00004001001f00ff ffffffffffffffff ffffffffffffffff ffffffffffffff",
+);
 /// Its DPI list, three pages joined.
 const DPI_LIST: &str =
     "0064e00100c8e00201f4e00503e8e00a07d0e0141388e0322710e0644e20e07d7d00e0c8abe00000";
@@ -65,6 +76,9 @@ struct FakeMouse {
     features: Vec<u16>,
     /// The location of each 0x8070 lighting zone.
     led_zones: Vec<u16>,
+    /// The effect ids of each 0x8071 lighting zone; none when the mouse
+    /// does not describe its zones.
+    rgb_zones: Vec<Vec<u16>>,
     /// Profile slots and the description reply's other fields.
     profile_count: u8,
     format: u8,
@@ -122,7 +136,25 @@ impl FakeMouse {
             0x0000, 0x0001, 0x0005, 0x1004, 0x2201, 0x8060, 0x8100, 0x8110, 0x8071,
         ];
         mouse.led_zones = Vec::new();
+        mouse.rgb_zones = vec![vec![0x00, 0x01, 0x0a]; 3];
         mouse.format = 5;
+        mouse
+    }
+
+    /// A G102 LIGHTSYNC on its cable, as it answered: format 4, one user
+    /// profile, the older DPI and rate features, and one RGB zone whose
+    /// effects do not include the two-colour wave.
+    fn g102() -> Self {
+        let mut mouse = Self::g305();
+        mouse.device = 0xff;
+        mouse.name = b"G102 LIGHTSYNC Gaming Mouse";
+        mouse.features = vec![
+            0x0000, 0x0001, 0x0003, 0x0005, 0x2201, 0x8060, 0x8071, 0x8100, 0x8110,
+        ];
+        mouse.led_zones = Vec::new();
+        mouse.rgb_zones = vec![vec![0x00, 0x01, 0x03, 0x04, 0x0a, 0x0d, 0x0e]];
+        mouse.format = 4;
+        mouse.memory.insert(FACTORY_SECTOR, hex(G102_FACTORY));
         mouse
     }
 
@@ -134,6 +166,7 @@ impl FakeMouse {
             device: 1,
             name: b"G305 X SUPERLIGHT",
             led_zones: Vec::new(),
+            rgb_zones: Vec::new(),
             features: vec![
                 0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071, 0x0003,
             ],
@@ -225,6 +258,23 @@ impl FakeMouse {
             ]),
             // The G305's older features.
             (0x1000, 0) => Ok(vec![90, 50, 0]),
+            (0x8071, 0) if !self.rgb_zones.is_empty() => {
+                let zones = &self.rgb_zones;
+                match (params[0], params[1]) {
+                    (0xff, _) => Ok(vec![0xff, 0, zones.len() as u8, 0, 3, 0, 4]),
+                    (zone, 0xff) => match zones.get(usize::from(zone)) {
+                        Some(effects) => Ok(vec![zone, 0, 0, 2, effects.len() as u8, 1]),
+                        None => Err(0x02),
+                    },
+                    (zone, n) => match zones
+                        .get(usize::from(zone))
+                        .and_then(|e| e.get(usize::from(n)))
+                    {
+                        Some(id) => Ok(vec![zone, n, (id >> 8) as u8, *id as u8]),
+                        None => Err(0x02),
+                    },
+                }
+            }
             (0x8070, 0) => Ok(vec![self.led_zones.len() as u8, 0, 0, 0, 0]),
             (0x8070, 1) => match self.led_zones.get(usize::from(params[0])) {
                 Some(location) => {
@@ -723,7 +773,8 @@ fn a_wired_g703_is_read_and_its_light_set_through_its_older_features() {
         state.lighting,
         Some(Light {
             feature: LightingFeature::ColourLed,
-            slot: 0
+            slot: 0,
+            effects: LightingFeature::ColourLed.default_effects(),
         })
     );
 
@@ -757,7 +808,8 @@ fn a_g502_x_plus_in_format_5_is_edited_but_keeps_its_lighting() {
     let (mut engine, mouse) = engine_with(FakeMouse::g502_x_plus());
     let state = engine.mouse().expect("the G502 X Plus loads");
     assert_eq!(state.memory.format, 5);
-    // Its light is not where formats 6–7 keep it, so it is not offered.
+    // It has several RGB zones and its light is not where formats 6–7 keep
+    // it, so none is offered.
     assert_eq!(state.lighting, None);
 
     engine.execute(Command::CreateProfile(ProfileSource::Factory));
@@ -773,6 +825,39 @@ fn a_g502_x_plus_in_format_5_is_edited_but_keeps_its_lighting() {
     let fake = mouse.lock().unwrap();
     assert!(sector_crc_ok(&fake.sector(1)));
     assert_eq!(fake.sector(1)[208..252], hex(G305_FACTORY)[208..252]);
+    assert_eq!(fake.current, 1);
+}
+
+#[test]
+fn a_g102_lightsync_gets_its_light_with_only_the_effects_it_lists() {
+    let (mut engine, mouse) = engine_with(FakeMouse::g102());
+    let state = engine.mouse().expect("the G102 loads");
+    assert_eq!(state.memory.format, 4);
+    let light = state.lighting.expect("its one RGB zone is offered");
+    assert_eq!((light.feature, light.slot), (LightingFeature::Rgb, 0));
+
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    assert_eq!(dpis(&engine, 0), [400, 800, 1600, 3200, 0]);
+    let wave = Lighting::TwoColour {
+        first: [255, 0, 0],
+        second: [0, 0, 255],
+        period_ms: 4000,
+        brightness: 100,
+    };
+    engine.execute(Command::SetLighting(wave));
+    assert_ne!(engine.draft(0).unwrap().lighting(0), wave);
+    let orange = Lighting::Breathing {
+        colour: [0x9f, 0x71, 0x00],
+        period_ms: 5000,
+        brightness: 44,
+    };
+    engine.execute(Command::SetLighting(orange));
+    run(&mut engine, Command::Save);
+
+    assert_eq!(engine.error(), None);
+    let fake = mouse.lock().unwrap();
+    assert!(sector_crc_ok(&fake.sector(1)));
+    assert_eq!(fake.sector(1)[208..219], orange.to_bytes());
     assert_eq!(fake.current, 1);
 }
 

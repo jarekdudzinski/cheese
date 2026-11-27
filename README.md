@@ -23,7 +23,7 @@ Tried with a real mouse:
 | G305 X Superlight (Lightspeed) | 7 |
 | G305 Lightspeed | 3 |
 
-Expected to work from public protocol information, but not yet tried with a mouse (reports welcome):
+Expected to work from public protocol information, but not yet tried with a mouse ([reports welcome](#please-send-a-report-for-your-mouse)):
 
 | Mouse | Profile format |
 |---|---|
@@ -37,11 +37,17 @@ Expected to work from public protocol information, but not yet tried with a mous
 | G705 | not known |
 | G203 | 4 |
 
-Cheese edits any mouse with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–7 with 255-byte profiles; other mice are detected, but Cheese refuses to edit them. Lighting is offered where its place in the profile is known: RGB mice in formats 6–7, and the logo light of older mice such as the G703. Other mice keep their lighting as it is.
+Cheese edits any mouse with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–7 with 255-byte profiles; other mice are detected, but Cheese refuses to edit them. Lighting is offered where its place in the profile is known: RGB mice with a single light or in formats 6–7, and the logo light of older mice such as the G703; each mouse offers the effects it lists. Other mice keep their lighting as it is.
 
-### Help test a mouse
+### Please send a report for your mouse
 
-If your mouse is not yet tried, or Cheese cannot edit it, press **Report…** next to Rescan. The report describes the mouse and the profiles stored in it, without a serial number or anything about your computer, and leaves out your profile names. Press **Open GitHub issue**, paste the report into the form, and say what works. Reading a mouse for a report changes nothing on it.
+I own only a few of these mice, so most of the list above has never been tried. If you have one of them, or a Logitech mouse Cheese cannot edit yet, a report from you would help a lot, and would be much appreciated.
+
+1. Press **Report…** next to Rescan. Reading the mouse for a report changes nothing on it.
+2. Press **Open GitHub issue**. The report is copied for you; paste it into the form.
+3. Tick what Cheese shows correctly, and add anything that looked wrong.
+
+The report describes the mouse and the profiles stored in it. It holds no serial number and nothing about your computer, and it leaves out your profile names. You can read the whole report before sending it. Even a report from a mouse that already works is useful: it moves the mouse to the tested list.
 
 
 ## Install (Linux)

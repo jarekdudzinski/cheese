@@ -476,22 +476,73 @@ fn light_offset(slot: usize) -> usize {
     OFFSET_LIGHTING + slot * LIGHTING_SIZE
 }
 
-/// The light this app edits on a mouse: which feature drives it and which
-/// of the profile's light slots holds its effect.
+/// The light this app edits on a mouse: which feature drives it, which of
+/// the profile's light slots holds its effect, and the effects it shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Light {
     pub feature: LightingFeature,
     /// Below [`LIGHT_SLOTS`].
     pub slot: usize,
+    pub effects: Effects,
 }
 
-/// The slot of the main RGB light (feature 0x8071) in profiles of `format`,
-/// where it is known: the first slot in formats 6–7 (verified on the
-/// G305 X). Mice in other formats keep their lighting as read; libratbag
-/// moves the G502 X Plus's light (format 5) to the second slot, and that
-/// mouse has more lights than a profile has slots.
-pub fn rgb_light_slot(format: u8) -> Option<usize> {
-    matches!(format, 6 | 7).then_some(0)
+impl Light {
+    /// Whether a profile may be set to `lighting`. Unknown effects are only
+    /// ever kept as read.
+    pub fn offers(&self, lighting: Lighting) -> bool {
+        self.effects.offers(lighting)
+    }
+}
+
+/// The slot of the main RGB light (feature 0x8071) in profiles of `format`
+/// on a mouse with `zones` lighting zones (`None` when it did not say),
+/// where it is known: the first slot when the mouse has a single zone
+/// (verified on the G305 X in format 7 and the G102 LIGHTSYNC in format
+/// 4), and in formats 6–7. Other mice keep their lighting as read;
+/// libratbag moves the G502 X Plus's light (format 5) to the second slot,
+/// and that mouse has more lights than a profile has slots.
+pub fn rgb_light_slot(format: u8, zones: Option<u8>) -> Option<usize> {
+    (zones == Some(1) || matches!(format, 6 | 7)).then_some(0)
+}
+
+/// The effects of [`Lighting`] this app can set that a light shows. Turning
+/// the light off is always offered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effects {
+    static_colour: bool,
+    breathing: bool,
+    two_colour: bool,
+}
+
+impl Effects {
+    /// From the effect ids a mouse lists for the light (feature 0x8071);
+    /// ids this app does not know are ignored.
+    pub fn from_ids(ids: impl IntoIterator<Item = u16>) -> Self {
+        let mut effects = Self {
+            static_colour: false,
+            breathing: false,
+            two_colour: false,
+        };
+        for id in ids {
+            match u8::try_from(id) {
+                Ok(EFFECT_STATIC) => effects.static_colour = true,
+                Ok(EFFECT_BREATHING) => effects.breathing = true,
+                Ok(EFFECT_TWO_COLOUR) => effects.two_colour = true,
+                _ => {}
+            }
+        }
+        effects
+    }
+
+    pub fn offers(self, lighting: Lighting) -> bool {
+        match lighting {
+            Lighting::Off => true,
+            Lighting::Static { .. } => self.static_colour,
+            Lighting::Breathing { .. } => self.breathing,
+            Lighting::TwoColour { .. } => self.two_colour,
+            Lighting::Other(_) => false,
+        }
+    }
 }
 
 /// A colour as red, green, blue (0 to 255).
@@ -536,18 +587,20 @@ pub enum Lighting {
 pub enum LightingFeature {
     /// Feature 0x8070, on older mice (G703): off, static and breathing.
     ColourLed,
-    /// Feature 0x8071 (G305 X), which adds the two-colour wave.
+    /// Feature 0x8071 (G305 X, G102 LIGHTSYNC), whose mice list the effects
+    /// each light shows: the G305 X has the two-colour wave, the G102
+    /// LIGHTSYNC does not.
     Rgb,
 }
 
 impl LightingFeature {
-    /// Whether a profile may be set to `lighting`. Unknown effects are only
-    /// ever kept as read.
-    pub fn offers(self, lighting: Lighting) -> bool {
-        match lighting {
-            Lighting::Off | Lighting::Static { .. } | Lighting::Breathing { .. } => true,
-            Lighting::TwoColour { .. } => self == Self::Rgb,
-            Lighting::Other(_) => false,
+    /// The effects to offer when the mouse does not list its own: off,
+    /// static and breathing, and with 0x8071 the two-colour wave.
+    pub fn default_effects(self) -> Effects {
+        Effects {
+            static_colour: true,
+            breathing: true,
+            two_colour: self == Self::Rgb,
         }
     }
 }
@@ -1051,7 +1104,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_two_colour_wave_needs_rgb_lighting() {
+    fn without_a_list_the_two_colour_wave_needs_rgb_lighting() {
         let wave = Lighting::TwoColour {
             first: [0; 3],
             second: [255; 3],
@@ -1061,10 +1114,12 @@ pub(crate) mod tests {
         let red = Lighting::Static {
             colour: [255, 0, 0],
         };
-        assert!(LightingFeature::Rgb.offers(wave));
-        assert!(!LightingFeature::ColourLed.offers(wave));
-        assert!(LightingFeature::ColourLed.offers(red));
-        assert!(!LightingFeature::Rgb.offers(Lighting::Other([0x15; 11])));
+        let rgb = LightingFeature::Rgb.default_effects();
+        let led = LightingFeature::ColourLed.default_effects();
+        assert!(rgb.offers(wave));
+        assert!(!led.offers(wave));
+        assert!(led.offers(red));
+        assert!(!rgb.offers(Lighting::Other([0x15; 11])));
     }
 
     #[test]
@@ -1099,6 +1154,80 @@ pub(crate) mod tests {
     }
 
     /// The G305's factory profile (format 3, sector 0x0101).
+    /// The G102 LIGHTSYNC's user profile (format 4) as G HUB left it, with
+    /// its name blanked: DPI 700, 1000 and 8000, buttons left, right, X,
+    /// middle, Escape, DPI cycle, orange breathing light. The blanking left
+    /// its CRC stale.
+    const G102_USER: &str = concat!(
+        "010000bc02e80340 1f401f401fffffff ffffffffffffffff ffffffffffffffff",
+        "8001000180010002 8002001b80010004 800200299005ff24 ffffffffffffffff",
+        "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+        "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+        "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+        "ffffffffffffffff ffffffffffffffff ffffffffffffffff ffffffffffffffff",
+        "ffffffffffffffff ffffffffffffffff 0a9f71001388002c 0000000116230000",
+        "0000000000000a9f 71001388002c0000 0001162300000000 00000000ff50ee",
+    );
+
+    #[test]
+    fn a_g102_lightsync_profile_reads_in_format_4() {
+        let bytes = hex(G102_USER);
+        assert_eq!(bytes.len(), PROFILE_SIZE);
+        let p = Profile::from_sector(4, &bytes).unwrap();
+        assert_eq!(p.report_rate_hz(RateSlot::Single), Some(1000));
+        let dpis: Vec<u16> = (0..DPI_STEPS).map(|i| p.dpi_step(i).x).collect();
+        assert_eq!(dpis, [700, 1000, 8000, 8000, 8000]);
+        assert_eq!(p.default_dpi(), 0);
+        assert_eq!(
+            p.button(2),
+            Binding::Key {
+                modifiers: 0,
+                key: 0x1b
+            }
+        );
+        assert_eq!(
+            p.button(4),
+            Binding::Key {
+                modifiers: 0,
+                key: 0x29
+            }
+        );
+        assert_eq!(p.button(5), Binding::Special(Special::DpiCycle));
+        assert_eq!(
+            p.lighting(0),
+            Lighting::Breathing {
+                colour: [0x9f, 0x71, 0x00],
+                period_ms: 5000,
+                brightness: 44,
+            }
+        );
+        // The name was blanked after reading, so only the CRC differs.
+        let body = PROFILE_SIZE - 2;
+        assert_eq!(p.to_sector()[..body], bytes[..body]);
+    }
+
+    #[test]
+    fn a_light_offers_only_the_effects_its_mouse_lists() {
+        // The G102 LIGHTSYNC's list: off, static, cycle, wave, breathing,
+        // and two more.
+        let g102 = Effects::from_ids([0x00, 0x01, 0x03, 0x04, 0x0a, 0x0d, 0x0e]);
+        let two = Lighting::TwoColour {
+            first: [1, 2, 3],
+            second: [4, 5, 6],
+            period_ms: 2000,
+            brightness: 50,
+        };
+        assert!(g102.offers(Lighting::Off));
+        assert!(g102.offers(Lighting::Static { colour: [1, 2, 3] }));
+        assert!(!g102.offers(two));
+        assert!(LightingFeature::Rgb.default_effects().offers(two));
+        assert!(!LightingFeature::ColourLed.default_effects().offers(two));
+        assert_eq!(rgb_light_slot(4, Some(1)), Some(0));
+        assert_eq!(rgb_light_slot(5, Some(3)), None);
+        assert_eq!(rgb_light_slot(5, None), None);
+        assert_eq!(rgb_light_slot(7, None), Some(0));
+    }
+
     const G305_FACTORY: &str = concat!(
         "0101009001200340 06800c0000ffffff ff00ffffffffffff ffffffffffffffff",
         "8001000180010002 8001000480010008 8001001090050000 ffffffffffffffff",

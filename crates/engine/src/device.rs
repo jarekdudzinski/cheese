@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use cheese_core::dpi::DpiRanges;
 use cheese_core::hidpp::{self, Reply, Request, feature};
 use cheese_core::profile::{
-    self, DIRECTORY_SECTOR, LIGHT_SLOTS, Light, LightingFeature, Profile, ROM_DIRECTORY_SECTOR,
-    RateSlot, parse_directory, sector_crc_ok,
+    self, DIRECTORY_SECTOR, Effects, LIGHT_SLOTS, Light, LightingFeature, Profile,
+    ROM_DIRECTORY_SECTOR, RateSlot, parse_directory, sector_crc_ok,
 };
 
 /// How long to wait for a device's answer. A sleeping wireless mouse needs
@@ -275,9 +275,20 @@ impl Mouse {
     /// The light worth editing in profiles of `format`, if any.
     fn light(&mut self, transport: &mut dyn Transport, format: u8) -> Option<Light> {
         if self.has(transport, feature::RGB_EFFECTS) {
-            return profile::rgb_light_slot(format).map(|slot| Light {
+            // Function 0 with (0xff, 0xff) describes the device: the zone
+            // count is byte 2.
+            let zones = self
+                .call(transport, feature::RGB_EFFECTS, 0, &[0xff, 0xff, 0])
+                .ok()
+                .map(|d| d[2]);
+            let slot = profile::rgb_light_slot(format, zones)?;
+            let effects = self
+                .rgb_effect_ids(transport, 0)
+                .map_or(LightingFeature::Rgb.default_effects(), Effects::from_ids);
+            return Some(Light {
                 feature: LightingFeature::Rgb,
                 slot,
+                effects,
             });
         }
         if !self.has(transport, feature::COLOR_LED_EFFECTS) {
@@ -298,9 +309,26 @@ impl Mouse {
                 Light {
                     feature: LightingFeature::ColourLed,
                     slot: usize::from(zone),
+                    effects: LightingFeature::ColourLed.default_effects(),
                 },
             )
         })
+    }
+
+    /// The effect ids feature 0x8071 lists for `zone`; `None` when the
+    /// mouse does not answer. Function 0 with (zone, 0xff) gives the zone's
+    /// effect count at byte 4, with (zone, n) effect n's id at bytes 2–3.
+    fn rgb_effect_ids(&mut self, transport: &mut dyn Transport, zone: u8) -> Option<Vec<u16>> {
+        let info = self
+            .call(transport, feature::RGB_EFFECTS, 0, &[zone, 0xff, 0])
+            .ok()?;
+        (0..info[4])
+            .map(|n| {
+                self.call(transport, feature::RGB_EFFECTS, 0, &[zone, n, 0])
+                    .ok()
+                    .map(|d| u16::from_be_bytes([d[2], d[3]]))
+            })
+            .collect()
     }
 
     fn dpi_ranges(&mut self, transport: &mut dyn Transport) -> Option<DpiRanges> {

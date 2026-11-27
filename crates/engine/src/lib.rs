@@ -414,7 +414,7 @@ impl Engine {
             }
             Command::SetLighting(lighting) => {
                 let light = self.state.as_ref().and_then(|s| s.lighting);
-                if let Some(light) = light.filter(|l| l.feature.offers(lighting))
+                if let Some(light) = light.filter(|l| l.offers(lighting))
                     && let Some(p) = self.draft_profile_mut()
                 {
                     p.set_lighting(light.slot, lighting);
