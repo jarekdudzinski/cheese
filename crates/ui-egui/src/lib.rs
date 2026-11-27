@@ -23,6 +23,9 @@ pub fn run(make_engine: impl FnOnce(Wake) -> Engine) -> Result<(), String> {
         viewport: egui::ViewportBuilder::default()
             .with_title(title)
             .with_app_id(platform::APP_ID)
+            // No icon of our own: eframe would otherwise put its logo over
+            // the one from the app bundle or launcher entry.
+            .with_icon(egui::IconData::default())
             .with_inner_size(INITIAL_WINDOW_SIZE),
         ..Default::default()
     };

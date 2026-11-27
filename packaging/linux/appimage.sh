@@ -2,9 +2,10 @@
 # Builds Cheese-<version>-x86_64.AppImage and installs it into ~/Apps with a
 # menu entry (cheese-mouse.desktop) and icon, replacing older Cheese builds.
 #
-# Nothing is written into the project folder: Cargo builds into its own
-# target directory (~/.cache/cargo-target here), and the AppDir, the
-# appimagetool download and the finished AppImage live in ~/.cache/cheese.
+# The finished AppImage is also copied into ./release, replacing older ones
+# there. Nothing else is written into the project folder: Cargo builds into its
+# own target directory (~/.cache/cargo-target here), and the AppDir and the
+# appimagetool download live in ~/.cache/cheese.
 #
 #   sh packaging/linux/appimage.sh           build and install
 #   NO_INSTALL=1 sh packaging/linux/appimage.sh   build only
@@ -16,6 +17,9 @@ cd "$(dirname "$0")/../.."
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 [ -n "$VERSION" ] || { echo "No version in Cargo.toml" >&2; exit 1; }
+# Panic messages hold source paths; keep the builder's home folder out of them.
+RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$(pwd -P)=cheese --remap-path-prefix=$HOME=home"
+export RUSTFLAGS
 cargo build --release -p cheese
 TARGET_DIR=$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
 
@@ -50,6 +54,12 @@ OUT="$WORK/$NAME"
 ARCH=x86_64 "$TOOL" --no-appstream "$DIR" "$OUT" >/dev/null
 rm -rf "$DIR"
 echo "Built $OUT"
+
+mkdir -p release
+rm -f release/Cheese-*-x86_64.AppImage
+cp "$OUT" "release/$NAME"
+chmod +x "release/$NAME"
+echo "Copied to release/$NAME"
 
 [ -n "$NO_INSTALL" ] && exit 0
 

@@ -9,7 +9,8 @@ licence expression and the licence files it ships. Run it from the workspace
 root.
 
 Licence files are taken from the crate's top folder, plus any text file in
-a `fonts/` folder (egui ships its font licences there). Some crates (egui,
+a `fonts/` folder (egui ships its font licences there), and the files named in
+BUNDLED_SOURCES for third-party code a crate compiles in. Some crates (egui,
 accesskit, ...) declare a licence but ship no licence file for their own
 code; for those the standard text of the code's licence is written (MIT when
 the expression offers it, else Apache-2.0). A crate with no notice at all
@@ -24,6 +25,11 @@ import sys
 
 LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "copyright")
 APACHE_TEXT = "/usr/share/common-licenses/Apache-2.0"
+# Third-party code a crate compiles in, with its own licence. hidapi's C
+# library (macOS) offers three licences; the BSD one is chosen.
+BUNDLED_SOURCES = {
+    "hidapi": ["etc/hidapi/LICENSE.txt", "etc/hidapi/LICENSE-bsd.txt"],
+}
 
 MIT_TEXT = """Copyright (c) {holders}
 
@@ -46,7 +52,22 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE."""
 
 
-def standard_text(package):
+def apache_text(packages):
+    """The Apache-2.0 text: the system's copy where there is one (Linux), else
+    the full copy that one of the crates ships."""
+    paths = [APACHE_TEXT] + [
+        os.path.join(os.path.dirname(p["manifest_path"]), "LICENSE-APACHE") for p in packages
+    ]
+    for path in paths:
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read().rstrip()
+            if "Apache License" in text and "END OF TERMS AND CONDITIONS" in text:
+                return text
+    return None
+
+
+def standard_text(package, apache):
     """The standard text for the part of a crate's licence expression that
     covers its code (an OR group offering MIT or Apache-2.0), or None."""
     for part in (package.get("license") or "").split(" AND "):
@@ -54,9 +75,8 @@ def standard_text(package):
         if "MIT" in alternatives:
             holders = ", ".join(package.get("authors") or []) or f"the {package['name']} authors"
             return f"MIT (chosen from: {part.strip()})", MIT_TEXT.format(holders=holders)
-        if "Apache-2.0" in alternatives and os.path.isfile(APACHE_TEXT):
-            with open(APACHE_TEXT, encoding="utf-8") as f:
-                return "Apache-2.0", f.read().rstrip()
+        if "Apache-2.0" in alternatives and apache:
+            return "Apache-2.0", apache
     return None
 
 
@@ -103,6 +123,7 @@ def main() -> int:
         key=lambda p: (p["name"], p["version"]),
     )
 
+    apache = apache_text(crates)
     missing = []
     with open(out_path, "w", encoding="utf-8") as out:
         out.write("Licences of the third-party crates compiled into Cheese\n")
@@ -122,13 +143,13 @@ def main() -> int:
                 out.write(f"Source: {p['repository']}\n")
             if not files:
                 # No notice for the crate's own code: write the standard one.
-                standard = standard_text(p)
+                standard = standard_text(p, apache)
                 if standard is None and not extra:
                     missing.append(f"{p['name']} {p['version']}")
                 elif standard is not None:
                     name, text = standard
                     out.write(f"\n--- {name}: standard text (the crate ships no licence file) ---\n\n{text}\n")
-            files += extra
+            files += extra + BUNDLED_SOURCES.get(p["name"], [])
             for name in files:
                 with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
                     out.write(f"\n--- {name} ---\n\n{f.read().rstrip()}\n")

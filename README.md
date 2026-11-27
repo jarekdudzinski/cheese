@@ -59,6 +59,10 @@ sudo cp packaging/linux/70-cheese.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
+**macOS** (Apple Silicon, macOS 11 or newer; not yet tried with a mouse, so [reports](#send-a-report) are welcome): download `Cheese-<version>-macos-arm64.zip` from the releases, unzip it and move Cheese to Applications. The app is not notarized, so macOS blocks it the first time: try to open it, then press **Open Anyway** under System Settings > Privacy & Security. If Cheese reports that it cannot open the receiver, allow it under Input Monitoring in the same place and start it again.
+
+The statuses under Supported mice come from Linux.
+
 ## Build
 
 Needs Rust; `rust-toolchain.toml` pins the version.
@@ -66,8 +70,9 @@ Needs Rust; `rust-toolchain.toml` pins the version.
 ```sh
 cargo run --release                          # build and start
 cargo test --workspace                       # tests against simulated mice
-sh packaging/linux/appimage.sh               # build the AppImage and install it into ~/Apps
-NO_INSTALL=1 sh packaging/linux/appimage.sh  # build only, into ~/.cache/cheese/
+sh packaging/linux/appimage.sh               # build the AppImage into ./release and install it into ~/Apps
+NO_INSTALL=1 sh packaging/linux/appimage.sh  # build only, no install
+sh packaging/macos/build-app.sh              # macOS: zip into ./release, app into ~/Apps (needs librsvg)
 cargo run -p cheese-engine --example read -- --hex  # read-only: dump what the mice hold
 cargo run -p cheese-engine --example scan           # read-only: trace HID++ discovery
 ```
