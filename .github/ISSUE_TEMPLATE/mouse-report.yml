@@ -1,0 +1,51 @@
+name: Mouse report
+description: Share a report on your mouse, so support for it can be checked or added.
+title: "Mouse report: "
+labels: ["mouse report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping. In Cheese, press **Report…** next to Rescan, then **Open GitHub issue**: the report is already copied, so paste it below.
+  - type: input
+    id: mouse
+    attributes:
+      label: Mouse
+      description: The model, as printed on the mouse or its box.
+      placeholder: G502 X Plus
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - Lightspeed receiver
+        - USB cable
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: Paste the whole report.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: What Cheese shows
+      description: Tick what matches your mouse. Leave the rest unticked.
+      options:
+        - label: The DPI steps match what the mouse does.
+        - label: The buttons are in the right order (check with Identify buttons).
+        - label: The report rate is right.
+        - label: The lighting section matches the mouse's light, or is missing because the mouse has none.
+        - label: I saved a change with Cheese, and the mouse uses it.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything that did not work, or looked wrong.

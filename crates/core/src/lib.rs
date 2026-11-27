@@ -5,6 +5,7 @@ pub mod dpi;
 pub mod hidpp;
 pub mod keys;
 pub mod profile;
+pub mod report;
 
 use profile::{Binding, modifier};
 

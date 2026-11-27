@@ -20,6 +20,11 @@ pub const DIRECT_DEVICE: u8 = 0xff;
 /// Feature ids this app uses.
 pub mod feature {
     pub const ROOT: u16 = 0x0000;
+    /// Lists every feature the device has (for the mouse report).
+    pub const FEATURE_SET: u16 = 0x0001;
+    /// Model ids and firmware versions (for the mouse report). Its function
+    /// 0 also returns a per-unit id, which the report leaves out.
+    pub const DEVICE_INFO: u16 = 0x0003;
     pub const DEVICE_NAME: u16 = 0x0005;
     /// Battery level on older mice (G305).
     pub const BATTERY_STATUS: u16 = 0x1000;

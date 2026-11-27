@@ -462,6 +462,15 @@ impl Profile {
     }
 }
 
+/// Overwrites the profile name in a raw profile sector with 0xff, as an
+/// unnamed profile has it. Every known layout keeps the name at the same
+/// place; sectors too short to hold it are left alone.
+pub fn blank_name(sector: &mut [u8]) {
+    if let Some(name) = sector.get_mut(OFFSET_NAME..OFFSET_NAME + NAME_BYTES) {
+        name.fill(0xff);
+    }
+}
+
 fn light_offset(slot: usize) -> usize {
     assert!(slot < LIGHT_SLOTS, "a profile stores {LIGHT_SLOTS} lights");
     OFFSET_LIGHTING + slot * LIGHTING_SIZE

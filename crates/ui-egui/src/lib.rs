@@ -2,6 +2,7 @@
 
 mod buttons;
 mod lighting;
+mod report;
 mod settings;
 
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use buttons::{IdentifyView, buttons_column};
 use cheese_core::profile::Profile;
 use cheese_engine::{Busy, Command, Engine, ProfileSource, Wake, platform};
 use eframe::egui::{self, ComboBox, RichText, Ui};
+use report::{ReportView, report_window};
 use settings::settings_column;
 
 const INITIAL_WINDOW_SIZE: [f32; 2] = [1180.0, 560.0];
@@ -33,6 +35,7 @@ pub fn run(make_engine: impl FnOnce(Wake) -> Engine) -> Result<(), String> {
             Ok(Box::new(App {
                 engine,
                 name_edit: None,
+                report: ReportView::default(),
             }))
         }),
     )
@@ -54,6 +57,7 @@ struct App {
     /// The name field's text and the slot it belongs to, so typing a
     /// trailing space is not undone by the engine's trimming.
     name_edit: Option<(usize, String)>,
+    report: ReportView,
 }
 
 impl eframe::App for App {
@@ -100,6 +104,8 @@ impl eframe::App for App {
                 self.no_mouse(ui);
             }
         });
+
+        report_window(ui, &self.engine, &mut self.report, &mut commands);
 
         // Executed after drawing, so state does not change halfway through;
         // the next frame shows the result.
@@ -159,6 +165,16 @@ impl App {
                 {
                     commands.push(Command::Rescan);
                 }
+                let can_report = busy.is_none() && !self.engine.mice().is_empty();
+                if ui
+                    .add_enabled(can_report, egui::Button::new("Report…"))
+                    .on_hover_text(
+                        "Describe this mouse in a report to share, so that support for it can be checked or added",
+                    )
+                    .clicked()
+                {
+                    commands.push(Command::MakeReport);
+                }
                 if let Some(busy) = busy {
                     ui.spinner();
                     ui.label(match busy {
@@ -166,6 +182,8 @@ impl App {
                         Busy::Loading => "Reading the mouse…",
                         Busy::Saving => "Writing to the mouse…",
                         Busy::Identifying => "Identifying buttons…",
+                        Busy::Reporting => "Reading the mouse for the report…",
+                        Busy::SavingReport => "Saving the report…",
                     });
                 }
             });

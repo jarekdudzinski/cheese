@@ -595,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "cheese"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cheese-engine",
  "cheese-ui-egui",
@@ -603,11 +603,11 @@ dependencies = [
 
 [[package]]
 name = "cheese-core"
-version = "0.5.0"
+version = "0.6.0"
 
 [[package]]
 name = "cheese-engine"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cheese-core",
  "directories",
@@ -617,11 +617,12 @@ dependencies = [
 
 [[package]]
 name = "cheese-ui-egui"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "cheese-core",
  "cheese-engine",
  "eframe",
+ "pollster",
  "rfd",
 ]
 

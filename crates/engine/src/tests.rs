@@ -44,6 +44,9 @@ const G305_FACTORY: &str = concat!(
 const DPI_LIST: &str =
     "0064e00100c8e00201f4e00503e8e00a07d0e0141388e0322710e0644e20e07d7d00e0c8abe00000";
 
+/// The simulated G305 X's unit id, which a report must never hold.
+const UNIT_ID: [u8; 4] = [0xde, 0xad, 0xbe, 0xef];
+
 fn hex(text: &str) -> Vec<u8> {
     let digits: Vec<u8> = text.bytes().filter(u8::is_ascii_hexdigit).collect();
     digits
@@ -132,7 +135,7 @@ impl FakeMouse {
             name: b"G305 X SUPERLIGHT",
             led_zones: Vec::new(),
             features: vec![
-                0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071,
+                0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071, 0x0003,
             ],
             format: 7,
             profile_count: 5,
@@ -181,6 +184,21 @@ impl FakeMouse {
                 ])
             }
             (0x0000, 1) => Ok(vec![4, 2, params[2]]),
+            (0x0001, 0) => Ok(vec![(self.features.len() - 1) as u8]),
+            (0x0001, 1) => match self.features.get(usize::from(params[0])) {
+                Some(id) => Ok(vec![(id >> 8) as u8, *id as u8, 0, 1]),
+                None => Err(0x02),
+            },
+            // One entity; then the unit id, Lightspeed, model id 40bb.
+            (0x0003, 0) => Ok([vec![1], UNIT_ID.to_vec(), vec![0, 0x04, 0x40, 0xbb]].concat()),
+            // Then the product id and 4 bytes that might identify the unit.
+            (0x0003, 1) => Ok([
+                vec![
+                    0, b'R', b'Q', b'M', 0x70, 0x01, 0x00, 0x12, 0x01, 0x40, 0xbb,
+                ],
+                UNIT_ID.to_vec(),
+            ]
+            .concat()),
             (0x0005, 0) => Ok(vec![self.name.len() as u8]),
             (0x0005, 1) => Ok(self.name[usize::from(params[0]).min(self.name.len())..].to_vec()),
             (0x1004, 1) => Ok(vec![61, 4]),
@@ -756,4 +774,112 @@ fn a_g502_x_plus_in_format_5_is_edited_but_keeps_its_lighting() {
     assert!(sector_crc_ok(&fake.sector(1)));
     assert_eq!(fake.sector(1)[208..252], hex(G305_FACTORY)[208..252]);
     assert_eq!(fake.current, 1);
+}
+
+fn report_of(engine: &mut Engine) -> String {
+    run(engine, Command::MakeReport);
+    assert_eq!(engine.error(), None);
+    engine.report_text().expect("a report is open").to_owned()
+}
+
+#[test]
+fn a_report_holds_identity_features_and_every_sector_but_no_unit_id() {
+    let (mut engine, _) = loaded();
+    let text = report_of(&mut engine);
+    assert!(text.contains("name = G305 X SUPERLIGHT"));
+    assert!(text.contains("hidpp = 4.2"));
+    assert!(text.contains("model ids = 40bb 0000 0000"));
+    assert!(text.contains("firmware 0 = RQM 70.01.B0012"));
+    assert!(text.contains("\n06 8100 00 1\n"));
+    assert!(text.contains("supported = yes"));
+    assert!(text.contains("memory = format 7, 5 user profiles, 1 factory, 6 buttons"));
+    for sector in [
+        "0x0000 directory",
+        "0x0005 user profile",
+        "0x0100 factory directory (entries only)",
+    ] {
+        assert!(text.contains(sector), "{sector} missing");
+    }
+    assert!(text.contains("0x0101 factory profile"));
+    // Only the factory directory's entries, up to the one that ends them.
+    let rom = text
+        .split("0x0100 factory directory (entries only)\n")
+        .nth(1)
+        .unwrap();
+    assert_eq!(rom.lines().next(), Some("  000  01 01 01 ff ff ff ff ff"));
+    assert!(text.contains("battery = 61 %"));
+    // Neither in the decoded part nor in the recorded traffic.
+    assert!(!text.contains("de ad be ef"));
+    // The memory reads are left out of the traffic.
+    assert!(!text.lines().any(|l| l.starts_with("> 11 01 06 5b")));
+    assert!(text.lines().any(|l| l.starts_with("> 11 01 06 0b")));
+}
+
+#[test]
+fn a_report_is_made_even_when_the_profile_format_is_unknown() {
+    let mut fake = FakeMouse::new();
+    fake.format = 9;
+    let (mut engine, _) = engine_with(fake);
+    assert!(engine.mouse().is_none());
+    let text = report_of(&mut engine);
+    assert!(text.contains("supported = no"));
+    assert!(text.contains("format 9"));
+    assert!(text.contains("0x0001 user profile"));
+    assert!(text.contains("reading as the app does:"));
+    assert!(!engine.report_names_blankable());
+}
+
+#[test]
+fn a_report_leaves_out_profile_names_unless_asked() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SetName("Secret".into()));
+    run(&mut engine, Command::Save);
+    let secret = "53 00 65 00 63 00 72 00 65 00 74 00";
+    assert!(engine.report_blank_names());
+    assert!(!report_of(&mut engine).contains(secret));
+    engine.execute(Command::SetReportBlankNames(false));
+    assert!(engine.report_text().unwrap().contains(secret));
+    engine.execute(Command::CloseReport);
+    assert_eq!(engine.report_text(), None);
+}
+
+#[test]
+fn a_mouse_without_device_info_still_gets_a_report() {
+    let (mut engine, _) = engine_with(FakeMouse::g305());
+    let text = report_of(&mut engine);
+    assert!(text.contains("none (no feature 0x0003)"));
+    assert!(text.contains("format 3"));
+    assert_eq!(
+        engine.report_file_name(),
+        "cheese-report-g305-x-superlight.txt"
+    );
+}
+
+#[test]
+fn a_report_is_saved_to_the_chosen_file() {
+    let (mut engine, _) = loaded();
+    let text = report_of(&mut engine);
+    let dir = std::env::temp_dir().join(format!("cheese-report-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("report.txt");
+    run(&mut engine, Command::SaveReport(path.clone()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert!(engine.report_notice().unwrap().starts_with("Saved to"));
+    run(
+        &mut engine,
+        Command::SaveReport(dir.join("missing").join("report.txt")),
+    );
+    assert!(engine.report_notice().unwrap().starts_with("Saving failed"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn no_report_is_made_while_identifying_buttons() {
+    let (mut engine, _) = loaded();
+    engine.execute(Command::StartIdentify);
+    engine.execute(Command::MakeReport);
+    assert_eq!(engine.busy(), Some(Busy::Identifying));
+    run(&mut engine, Command::StopIdentify);
+    assert_eq!(engine.report_text(), None);
 }

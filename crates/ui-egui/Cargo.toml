@@ -9,6 +9,7 @@ repository.workspace = true
 cheese-core.workspace = true
 cheese-engine.workspace = true
 eframe.workspace = true
+pollster.workspace = true
 rfd.workspace = true
 
 [lints]

@@ -7,17 +7,20 @@
 pub mod device;
 pub mod log;
 pub mod platform;
+mod report;
 mod worker;
 
 #[cfg(test)]
 mod tests;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use cheese_core::profile::{
     self, Binding, DPI_STEPS, DirectoryEntry, Lighting, Profile, RateSlot, build_directory,
 };
+use cheese_core::report::{self as mouse_report, MouseReport};
 
 pub use device::{MemoryInfo, MouseState, Node, Slot, Transport};
 use worker::{Job, Outcome};
@@ -99,6 +102,15 @@ pub enum Command {
     /// seconds). The mouse's clicks may not reach the computer meanwhile.
     StartIdentify,
     StopIdentify,
+    /// Read the selected mouse for a report to share (see
+    /// `cheese_core::report`). Works also when its profiles cannot be
+    /// edited. Opens the report when done.
+    MakeReport,
+    /// Whether the report leaves out the profile names (the default).
+    SetReportBlankNames(bool),
+    /// Write the open report, as shown, to `path`.
+    SaveReport(PathBuf),
+    CloseReport,
     DismissError,
 }
 
@@ -108,7 +120,13 @@ impl Command {
     fn needs_worker(&self) -> bool {
         matches!(
             self,
-            Self::Rescan | Self::SelectMouse(_) | Self::Save | Self::Activate | Self::StartIdentify
+            Self::Rescan
+                | Self::SelectMouse(_)
+                | Self::Save
+                | Self::Activate
+                | Self::StartIdentify
+                | Self::MakeReport
+                | Self::SaveReport(_)
         )
     }
 }
@@ -121,6 +139,10 @@ pub enum Busy {
     Saving,
     /// Reporting button presses; profile edits still work meanwhile.
     Identifying,
+    /// Reading the mouse for a report.
+    Reporting,
+    /// Writing the report to a file.
+    SavingReport,
 }
 
 pub struct Engine {
@@ -140,6 +162,27 @@ pub struct Engine {
     held: Vec<usize>,
     /// The button pressed last since identifying started.
     last_pressed: Option<usize>,
+    report: ReportState,
+}
+
+/// The open mouse report, if any.
+struct ReportState {
+    report: Option<MouseReport>,
+    /// `report` rendered with `blank_names`; empty when there is none.
+    text: String,
+    blank_names: bool,
+    /// What became of the last save, for the report window.
+    notice: Option<String>,
+}
+
+impl ReportState {
+    fn render(&mut self) {
+        self.text = self
+            .report
+            .as_ref()
+            .map(|r| mouse_report::render(r, self.blank_names))
+            .unwrap_or_default();
+    }
 }
 
 /// The edited state of one slot.
@@ -168,6 +211,12 @@ impl Engine {
             error: None,
             held: Vec::new(),
             last_pressed: None,
+            report: ReportState {
+                report: None,
+                text: String::new(),
+                blank_names: true,
+                notice: None,
+            },
         };
         engine.start(Job::Scan, Busy::Scanning);
         engine
@@ -248,6 +297,26 @@ impl Engine {
                 }
                 Outcome::Written(Err(e)) => {
                     self.error = Some(format!("Saving failed: {e}"));
+                    self.busy = None;
+                }
+                Outcome::Reported(Ok(mut report)) => {
+                    report
+                        .errors
+                        .extend(self.problems.iter().map(|p| format!("scan: {p}")));
+                    self.report.report = Some(report);
+                    self.report.notice = None;
+                    self.report.render();
+                    self.busy = None;
+                }
+                Outcome::Reported(Err(e)) => {
+                    self.error = Some(format!("The report could not be made: {e}"));
+                    self.busy = None;
+                }
+                Outcome::ReportSaved(saved) => {
+                    self.report.notice = Some(match saved {
+                        Ok(path) => format!("Saved to {}", path.display()),
+                        Err(e) => format!("Saving failed: {e}"),
+                    });
                     self.busy = None;
                 }
             }
@@ -381,6 +450,26 @@ impl Engine {
             }
             // The error was cleared above.
             Command::DismissError | Command::StopIdentify => {}
+            Command::MakeReport => {
+                if self.selected_mouse < self.mice.len() {
+                    self.start(Job::Report(self.selected_mouse), Busy::Reporting);
+                }
+            }
+            Command::SetReportBlankNames(blank) => {
+                self.report.blank_names = blank;
+                self.report.render();
+            }
+            Command::SaveReport(path) => {
+                if self.report.report.is_some() {
+                    let text = self.report.text.clone();
+                    self.start(Job::SaveReport { path, text }, Busy::SavingReport);
+                }
+            }
+            Command::CloseReport => {
+                self.report.report = None;
+                self.report.notice = None;
+                self.report.render();
+            }
             Command::StartIdentify => {
                 if let Some(state) = &self.state {
                     let job = Job::Identify {
@@ -557,6 +646,61 @@ impl Engine {
     /// The button pressed last while identifying; `None` once it ends.
     pub fn last_pressed(&self) -> Option<usize> {
         self.last_pressed
+    }
+
+    /// The open report as text, as it would be shared; `None` when no
+    /// report is open.
+    pub fn report_text(&self) -> Option<&str> {
+        self.report
+            .report
+            .as_ref()
+            .map(|_| self.report.text.as_str())
+    }
+
+    /// Whether the report leaves out the profile names.
+    pub fn report_blank_names(&self) -> bool {
+        self.report.blank_names
+    }
+
+    /// Whether the open report can leave out the profile names: only when
+    /// their place in the mouse's profile format is known.
+    pub fn report_names_blankable(&self) -> bool {
+        self.report
+            .report
+            .as_ref()
+            .is_some_and(MouseReport::names_blankable)
+    }
+
+    /// What became of the last save of the open report.
+    pub fn report_notice(&self) -> Option<&str> {
+        self.report.notice.as_deref()
+    }
+
+    /// A file name for the open report: "cheese-report-g305.txt".
+    pub fn report_file_name(&self) -> String {
+        let name = self
+            .report
+            .report
+            .as_ref()
+            .and_then(|r| r.name.as_deref())
+            .unwrap_or("mouse");
+        let slug: String = name
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let slug = slug
+            .split('-')
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("-");
+        let slug = if slug.is_empty() { "mouse" } else { &slug };
+        format!("cheese-report-{slug}.txt")
     }
 
     /// The message to show, until dismissed or the next command.

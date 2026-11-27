@@ -1,13 +1,15 @@
 //! Reads the connected mice and prints their profiles; changes nothing.
-//! `cargo run -p cheese-engine --example read [-- --hex]`; `--hex` also
-//! prints each profile sector, for working out a new profile format.
+//! `cargo run -p cheese-engine --example read [-- --hex | --report]`;
+//! `--hex` also prints each profile sector, for working out a new profile
+//! format, and `--report` prints the mouse report the app's Report button
+//! makes (profile names left out) instead.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use cheese_core::binding_label;
 use cheese_core::profile::DPI_STEPS;
-use cheese_engine::Engine;
+use cheese_engine::{Command, Engine};
 
 fn wait(engine: &mut Engine) {
     let start = Instant::now();
@@ -18,14 +20,25 @@ fn wait(engine: &mut Engine) {
 }
 
 fn main() {
+    let report = std::env::args().any(|a| a == "--report");
     let mut engine = Engine::with_system_devices(Arc::new(|| {}));
     wait(&mut engine);
-    print_mouse(&engine);
-    for i in 1..engine.mice().len() {
-        engine.execute(cheese_engine::Command::SelectMouse(i));
-        wait(&mut engine);
-        println!();
-        print_mouse(&engine);
+    for i in 0..engine.mice().len().max(1) {
+        if i > 0 {
+            engine.execute(Command::SelectMouse(i));
+            wait(&mut engine);
+            println!();
+        }
+        if report && !engine.mice().is_empty() {
+            engine.execute(Command::MakeReport);
+            wait(&mut engine);
+            match engine.report_text() {
+                Some(text) => print!("{text}"),
+                None => println!("error: {:?}", engine.error()),
+            }
+        } else {
+            print_mouse(&engine);
+        }
     }
 }
 

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/core", "crates/engine", "crates/ui-egui", "apps/cheese"]
 
 [workspace.package]
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/jarekdudzinski/cheese"
@@ -15,6 +15,8 @@ cheese-engine = { path = "crates/engine" }
 cheese-ui-egui = { path = "crates/ui-egui" }
 directories = "6.0.0"
 eframe = "0.37.0"
+# Waits for rfd's async dialogs; eframe and rfd already depend on it.
+pollster = "1.0.3"
 # macOS only. Shared access, so opening a receiver never seizes it.
 hidapi = { version = "2.6.7", default-features = false, features = ["macos-shared-device"] }
 rfd = "0.18.0"

@@ -39,6 +39,10 @@ Expected to work from public protocol information, but not yet tried with a mous
 
 Cheese edits any mouse with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–7 with 255-byte profiles; other mice are detected, but Cheese refuses to edit them. Lighting is offered where its place in the profile is known: RGB mice in formats 6–7, and the logo light of older mice such as the G703. Other mice keep their lighting as it is.
 
+### Help test a mouse
+
+If your mouse is not yet tried, or Cheese cannot edit it, press **Report…** next to Rescan. The report describes the mouse and the profiles stored in it, without a serial number or anything about your computer, and leaves out your profile names. Press **Open GitHub issue**, paste the report into the form, and say what works. Reading a mouse for a report changes nothing on it.
+
 
 ## Install (Linux)
 
@@ -75,6 +79,7 @@ Two read-only tools help with new mice:
 
 ```sh
 cargo run -p cheese-engine --example read -- --hex   # print what the connected mice hold, with sector dumps
+cargo run -p cheese-engine --example read -- --report   # print the report the Report button makes
 cargo run -p cheese-engine --example scan            # trace the HID++ traffic while looking for mice
 ```
 

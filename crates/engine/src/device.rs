@@ -25,7 +25,7 @@ use cheese_core::profile::{
 /// are answered at once with an error, so the wait costs nothing there.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
 /// Software id this app puts in its requests (the kernel driver uses 1).
-const SOFTWARE_ID: u8 = 0x0b;
+pub(crate) const SOFTWARE_ID: u8 = 0x0b;
 /// Bytes per memory read or write request of the onboard-profiles feature.
 const MEMORY_CHUNK: usize = 16;
 /// Receiver slots a mouse can be paired to.
@@ -38,7 +38,7 @@ mod spy {
 }
 
 /// Functions of the onboard-profiles feature (0x8100).
-mod onboard {
+pub(crate) mod onboard {
     pub const GET_DESCRIPTION: u8 = 0;
     pub const SET_MODE: u8 = 1;
     pub const GET_MODE: u8 = 2;
@@ -183,7 +183,11 @@ impl Mouse {
         Ok(found)
     }
 
-    fn find_feature(&mut self, transport: &mut dyn Transport, id: u16) -> Result<Option<u8>> {
+    pub(crate) fn find_feature(
+        &mut self,
+        transport: &mut dyn Transport,
+        id: u16,
+    ) -> Result<Option<u8>> {
         if let Some(&index) = self.features.get(&id) {
             return Ok(Some(index));
         }
@@ -195,7 +199,7 @@ impl Mouse {
         Ok(index)
     }
 
-    fn call_index(
+    pub(crate) fn call_index(
         &self,
         transport: &mut dyn Transport,
         feature_index: u8,
@@ -213,7 +217,7 @@ impl Mouse {
     }
 
     /// Calls `function` of feature `id`.
-    fn call(
+    pub(crate) fn call(
         &mut self,
         transport: &mut dyn Transport,
         id: u16,
@@ -241,7 +245,12 @@ impl Mouse {
         Ok(String::from_utf8_lossy(&name).trim().to_owned())
     }
 
-    fn has(&mut self, transport: &mut dyn Transport, id: u16) -> bool {
+    /// The index of feature `id`, if it has been looked up already.
+    pub(crate) fn feature_index(&self, id: u16) -> Option<u8> {
+        self.features.get(&id).copied()
+    }
+
+    pub(crate) fn has(&mut self, transport: &mut dyn Transport, id: u16) -> bool {
         matches!(self.find_feature(transport, id), Ok(Some(_)))
     }
 
@@ -345,7 +354,7 @@ impl Mouse {
         }
     }
 
-    fn read_sector(
+    pub(crate) fn read_sector(
         &mut self,
         transport: &mut dyn Transport,
         sector: u16,
@@ -406,23 +415,32 @@ impl Mouse {
         Ok(())
     }
 
+    /// The profile memory, if this app can edit profiles in its format.
     fn memory_info(&mut self, transport: &mut dyn Transport) -> Result<MemoryInfo> {
+        let memory = self.memory_description(transport)?;
+        profile::check_memory(memory.format, memory.sector_size)
+            .map_err(|e| DeviceError::Unsupported(e.to_string()))?;
+        Ok(memory)
+    }
+
+    /// The profile memory as the mouse describes it, whatever its format.
+    pub(crate) fn memory_description(
+        &mut self,
+        transport: &mut dyn Transport,
+    ) -> Result<MemoryInfo> {
         let d = self.call(
             transport,
             feature::ONBOARD_PROFILES,
             onboard::GET_DESCRIPTION,
             &[],
         )?;
-        let memory = MemoryInfo {
+        Ok(MemoryInfo {
             format: d[1],
             profile_count: usize::from(d[3]),
             factory_count: usize::from(d[4]),
             button_count: usize::from(d[5]).min(profile::MAX_BUTTONS),
             sector_size: usize::from(u16::from_be_bytes([d[7], d[8]])),
-        };
-        profile::check_memory(memory.format, memory.sector_size)
-            .map_err(|e| DeviceError::Unsupported(e.to_string()))?;
-        Ok(memory)
+        })
     }
 
     /// The user profile slots, sectors 1 to `profile_count`. A slot is

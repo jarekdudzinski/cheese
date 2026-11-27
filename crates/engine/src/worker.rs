@@ -2,8 +2,11 @@
 //! a time, so the UI thread never waits on the mouse.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
+
+use cheese_core::report::MouseReport;
 
 use crate::device::{Mouse, MouseState, Node};
 use crate::{Discover, Wake};
@@ -30,6 +33,13 @@ pub(crate) enum Job {
         button_count: usize,
     },
     StopIdentify,
+    /// Read everything a mouse report holds.
+    Report(usize),
+    /// Write a finished report to a file the user chose.
+    SaveReport {
+        path: PathBuf,
+        text: String,
+    },
 }
 
 /// Longest time button reporting stays on, in case the stop never comes
@@ -51,6 +61,9 @@ pub(crate) enum Outcome {
     Pressed(Vec<usize>),
     /// Identifying ended, with an error if it failed.
     IdentifyStopped(Option<String>),
+    Reported(Result<MouseReport, String>),
+    /// Where the report was saved, or why it was not.
+    ReportSaved(Result<PathBuf, String>),
 }
 
 struct Worker {
@@ -167,6 +180,14 @@ impl Worker {
                 let written = self.with_mouse(mouse, |m, t| m.activate(t, sector));
                 self.then_reload(mouse, written)
             }
+            Job::Report(mouse) => vec![Outcome::Reported(
+                self.with_mouse(mouse, |m, t| Ok(crate::report::make(m, t))),
+            )],
+            Job::SaveReport { path, text } => vec![Outcome::ReportSaved(
+                write_file(&path, &text)
+                    .map(|()| path)
+                    .map_err(|e| e.to_string()),
+            )],
             // Handled in the thread's loop; a stray stop has nothing to stop.
             Job::Identify { .. } | Job::StopIdentify => Vec::new(),
         }
@@ -226,4 +247,16 @@ impl Worker {
         let transport = self.nodes[*node].transport.as_mut();
         f(m, transport).map_err(|e| e.to_string())
     }
+}
+
+/// Writes `text` to a temporary file beside `path`, then renames it over
+/// `path`, so a failure never leaves half a file under the chosen name.
+fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".part");
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temporary);
+    })
 }
