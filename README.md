@@ -35,7 +35,7 @@ Expected to work from public protocol information, but not yet tried with a mous
 | G502 X, G502 X Lightspeed, G502 X Plus | 5 |
 | G502, G502 Lightspeed, G403, G703, G903 | probably 3 |
 | G705 | not known |
-| G203 | 4 |
+| G203, G102 LIGHTSYNC | 4 |
 
 Cheese edits any mouse with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–7 with 255-byte profiles; other mice are detected, but Cheese refuses to edit them. Lighting is offered where its place in the profile is known: RGB mice with a single light or in formats 6–7, and the logo light of older mice such as the G703; each mouse offers the effects it lists. Other mice keep their lighting as it is.
 
