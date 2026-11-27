@@ -8,7 +8,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cheese_core::profile::{
-    Binding, DIRECTORY_SECTOR, Lighting, LightingFeature, Special, parse_directory, sector_crc_ok,
+    Binding, DIRECTORY_SECTOR, Light, Lighting, LightingFeature, Special, parse_directory,
+    sector_crc_ok,
 };
 
 use super::*;
@@ -59,6 +60,8 @@ struct FakeMouse {
     device: u8,
     name: &'static [u8],
     features: Vec<u16>,
+    /// The location of each 0x8070 lighting zone.
+    led_zones: Vec<u16>,
     /// Profile slots and the description reply's other fields.
     profile_count: u8,
     format: u8,
@@ -79,7 +82,12 @@ impl FakeMouse {
     /// A G305: format 3, one user profile, the older features.
     fn g305() -> Self {
         let mut mouse = Self::new();
-        mouse.features = vec![0x0000, 0x0001, 0x0005, 0x1000, 0x2201, 0x8060, 0x8100];
+        // Solaar lists 0x8070 for it, though its only light is the DPI
+        // indicator; its zone location here is a guess.
+        mouse.features = vec![
+            0x0000, 0x0001, 0x0005, 0x1000, 0x2201, 0x8060, 0x8100, 0x8070,
+        ];
+        mouse.led_zones = vec![0x0000];
         mouse.format = 3;
         mouse.profile_count = 1;
         mouse.memory.insert(FACTORY_SECTOR, hex(G305_FACTORY));
@@ -97,6 +105,21 @@ impl FakeMouse {
         mouse.features = vec![
             0x0000, 0x0001, 0x0005, 0x1001, 0x2201, 0x8060, 0x8100, 0x8110, 0x8070,
         ];
+        mouse.led_zones = vec![0x0002];
+        mouse
+    }
+
+    /// A G502 X Plus behind a receiver, with the features Solaar lists for
+    /// it, in profile format 5 (as libratbag users report). Its factory
+    /// sector is not known here; the G305's stands in.
+    fn g502_x_plus() -> Self {
+        let mut mouse = Self::g305();
+        mouse.name = b"G502 X PLUS";
+        mouse.features = vec![
+            0x0000, 0x0001, 0x0005, 0x1004, 0x2201, 0x8060, 0x8100, 0x8110, 0x8071,
+        ];
+        mouse.led_zones = Vec::new();
+        mouse.format = 5;
         mouse
     }
 
@@ -107,6 +130,7 @@ impl FakeMouse {
         Self {
             device: 1,
             name: b"G305 X SUPERLIGHT",
+            led_zones: Vec::new(),
             features: vec![
                 0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071,
             ],
@@ -183,6 +207,14 @@ impl FakeMouse {
             ]),
             // The G305's older features.
             (0x1000, 0) => Ok(vec![90, 50, 0]),
+            (0x8070, 0) => Ok(vec![self.led_zones.len() as u8, 0, 0, 0, 0]),
+            (0x8070, 1) => match self.led_zones.get(usize::from(params[0])) {
+                Some(location) => {
+                    let [high, low] = location.to_be_bytes();
+                    Ok(vec![params[0], high, low, 3, 0])
+                }
+                None => Err(0x02),
+            },
             // The G703's: 3795 mV, discharging.
             (0x1001, 0) => Ok(vec![0x0e, 0xd3, 0]),
             (0x2201, 1) => Ok(vec![0, 0x00, 0xc8, 0xe0, 0x32, 0x2e, 0xe0, 0, 0]),
@@ -526,10 +558,10 @@ fn a_profile_name_and_enabled_flag_are_saved() {
 #[test]
 fn an_unknown_profile_format_is_reported_not_edited() {
     let mut fake = FakeMouse::new();
-    fake.format = 4;
+    fake.format = 8;
     let (engine, _) = engine_with(fake);
     assert!(engine.mouse().is_none());
-    assert!(engine.error().unwrap().contains("format 4"));
+    assert!(engine.error().unwrap().contains("format 8"));
 }
 
 #[test]
@@ -567,9 +599,9 @@ fn the_light_can_be_changed_but_not_to_an_unknown_effect() {
     };
     engine.execute(Command::SetLighting(red));
     engine.execute(Command::SetLighting(Lighting::Other([0x15; 11])));
-    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    assert_eq!(engine.draft(0).unwrap().lighting(0), red);
     run(&mut engine, Command::Save);
-    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    assert_eq!(engine.draft(0).unwrap().lighting(0), red);
 }
 
 #[test]
@@ -578,6 +610,8 @@ fn a_g305_is_read_and_edited_through_its_older_features() {
     let state = engine.mouse().expect("the G305 loads");
     assert_eq!(state.slots.len(), 1);
     assert_eq!(state.battery, Some(90));
+    // 0x8070 without a logo zone: nothing to edit.
+    assert_eq!(state.lighting, None);
     let ranges = state.dpi_ranges.clone().unwrap();
     assert_eq!((ranges.min(), ranges.max()), (200, 12000));
     assert_eq!(
@@ -667,7 +701,13 @@ fn a_wired_g703_is_read_and_its_light_set_through_its_older_features() {
     let state = engine.mouse().expect("the G703 loads");
     assert_eq!(state.name, "G703 LIGHTSPEED Wireless Gaming Mouse");
     assert_eq!(state.battery, Some(45));
-    assert_eq!(state.lighting, Some(LightingFeature::ColourLed));
+    assert_eq!(
+        state.lighting,
+        Some(Light {
+            feature: LightingFeature::ColourLed,
+            slot: 0
+        })
+    );
 
     engine.execute(Command::CreateProfile(ProfileSource::Factory));
     let red = Lighting::Static {
@@ -681,7 +721,7 @@ fn a_wired_g703_is_read_and_its_light_set_through_its_older_features() {
         period_ms: 5000,
         brightness: 100,
     }));
-    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    assert_eq!(engine.draft(0).unwrap().lighting(0), red);
     run(&mut engine, Command::Save);
 
     assert_eq!(engine.error(), None);
@@ -691,5 +731,29 @@ fn a_wired_g703_is_read_and_its_light_set_through_its_older_features() {
     assert_eq!(fake.sector(1)[208..212], [0x01, 255, 0, 0]);
     assert_eq!(fake.current, 1);
     drop(fake);
-    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    assert_eq!(engine.draft(0).unwrap().lighting(0), red);
+}
+
+#[test]
+fn a_g502_x_plus_in_format_5_is_edited_but_keeps_its_lighting() {
+    let (mut engine, mouse) = engine_with(FakeMouse::g502_x_plus());
+    let state = engine.mouse().expect("the G502 X Plus loads");
+    assert_eq!(state.memory.format, 5);
+    // Its light is not where formats 6–7 keep it, so it is not offered.
+    assert_eq!(state.lighting, None);
+
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    engine.execute(Command::SetDpi {
+        step: 0,
+        dpi: Some(1000),
+    });
+    engine.execute(Command::SetLighting(Lighting::Off));
+    run(&mut engine, Command::Save);
+
+    assert_eq!(engine.error(), None);
+    assert_eq!(dpis(&engine, 0)[0], 1000);
+    let fake = mouse.lock().unwrap();
+    assert!(sector_crc_ok(&fake.sector(1)));
+    assert_eq!(fake.sector(1)[208..252], hex(G305_FACTORY)[208..252]);
+    assert_eq!(fake.current, 1);
 }

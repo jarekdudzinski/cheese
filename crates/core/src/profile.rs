@@ -9,7 +9,7 @@
 //! Two layouts share the sector size, the name, the lighting block and the
 //! CRC. Offsets in bytes:
 //!
-//! | field | formats 1–3 (G305) | formats 6–7 (G305 X, G Pro X Superlight 2) |
+//! | field | formats 1–5 (G305, G703, G502 X) | formats 6–7 (G305 X, G Pro X Superlight 2) |
 //! |---|---|---|
 //! | report rate | 0: interval in ms | 0: Lightspeed, 1: USB (0x8061 codes) |
 //! | default DPI step | 1 | 2 |
@@ -19,13 +19,15 @@
 //! | buttons | 32: 16 × 4 | 48: 16 × 4 |
 //! | G-shift buttons | 96: 16 × 4 | 112: 12 × 4 |
 //! | name | 160: 48, UTF-16LE, all 0xff when unnamed | same |
-//! | lighting | 208: 4 × 11 | same |
+//! | lighting | 208: 2 lights × 11, then their 2 alternate effects | same |
 //! | CRC (BE) | size − 2 | same |
 //!
-//! Format 7 adds a "BHOP" timeout at 37. Formats 1–3 are libratbag's
-//! original layout; 6–7 come from libratbag PR #1676. Both match the
-//! factory profiles of the mice named above byte for byte. The per-format
-//! offsets live in one table, `LAYOUTS`.
+//! Format 7 adds a "BHOP" timeout at 37. Formats 1–5 are libratbag's
+//! original layout, which it uses for every format it knows (4 is named
+//! after the G915, 5 after the G502 X); 6–7 come from libratbag PR #1676.
+//! Formats 1–3 and 7 match the factory profiles of the G305 and G305 X byte
+//! for byte; 4 and 5 are untried here. The per-format offsets live in one
+//! table, `LAYOUTS`.
 
 use std::fmt;
 
@@ -41,9 +43,11 @@ pub const NAME_UNITS: usize = 24;
 // Fields at the same place in every known layout.
 const OFFSET_NAME: usize = 160;
 const NAME_BYTES: usize = NAME_UNITS * 2;
-/// The main light's effect; the second light and the two "alternate"
-/// effects follow in 11-byte blocks and are kept as read.
+/// The first light's effect; the second light follows, then the two
+/// "alternate" effects, all in 11-byte blocks.
 const OFFSET_LIGHTING: usize = 208;
+/// Lights a profile stores an effect for.
+pub const LIGHT_SLOTS: usize = 2;
 const LIGHTING_SIZE: usize = 11;
 /// Bytes per button binding.
 const BINDING_SIZE: usize = 4;
@@ -94,10 +98,11 @@ struct Layout {
 }
 
 /// Every known layout. Classic is libratbag's original layout (verified on
-/// the G305); extended is from libratbag PR #1676 (verified on the G305 X).
+/// the G305 in format 3); extended is from libratbag PR #1676 (verified on
+/// the G305 X in format 7).
 static LAYOUTS: [Layout; 2] = [
     Layout {
-        formats: &[1, 2, 3],
+        formats: &[1, 2, 3, 4, 5],
         rates: &[(RateSlot::Single, 0)],
         rate_encoding: RateEncoding::IntervalMs,
         default_dpi: 1,
@@ -443,17 +448,41 @@ impl Profile {
         }
     }
 
-    /// The main light's effect.
-    pub fn lighting(&self) -> Lighting {
+    /// The effect of light `slot` (0 or 1; see [`Light::slot`]).
+    pub fn lighting(&self, slot: usize) -> Lighting {
+        let at = light_offset(slot);
         let mut raw = [0u8; LIGHTING_SIZE];
-        raw.copy_from_slice(&self.bytes[OFFSET_LIGHTING..OFFSET_LIGHTING + LIGHTING_SIZE]);
+        raw.copy_from_slice(&self.bytes[at..at + LIGHTING_SIZE]);
         Lighting::from_bytes(raw)
     }
 
-    pub fn set_lighting(&mut self, lighting: Lighting) {
-        self.bytes[OFFSET_LIGHTING..OFFSET_LIGHTING + LIGHTING_SIZE]
-            .copy_from_slice(&lighting.to_bytes());
+    pub fn set_lighting(&mut self, slot: usize, lighting: Lighting) {
+        let at = light_offset(slot);
+        self.bytes[at..at + LIGHTING_SIZE].copy_from_slice(&lighting.to_bytes());
     }
+}
+
+fn light_offset(slot: usize) -> usize {
+    assert!(slot < LIGHT_SLOTS, "a profile stores {LIGHT_SLOTS} lights");
+    OFFSET_LIGHTING + slot * LIGHTING_SIZE
+}
+
+/// The light this app edits on a mouse: which feature drives it and which
+/// of the profile's light slots holds its effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Light {
+    pub feature: LightingFeature,
+    /// Below [`LIGHT_SLOTS`].
+    pub slot: usize,
+}
+
+/// The slot of the main RGB light (feature 0x8071) in profiles of `format`,
+/// where it is known: the first slot in formats 6–7 (verified on the
+/// G305 X). Mice in other formats keep their lighting as read; libratbag
+/// moves the G502 X Plus's light (format 5) to the second slot, and that
+/// mouse has more lights than a profile has slots.
+pub fn rgb_light_slot(format: u8) -> Option<usize> {
+    matches!(format, 6 | 7).then_some(0)
 }
 
 /// A colour as red, green, blue (0 to 255).
@@ -909,8 +938,8 @@ pub(crate) mod tests {
     fn unsupported_formats_and_sizes_are_refused() {
         let sector = hex(G305X_FACTORY);
         assert_eq!(
-            Profile::from_sector(4, &sector),
-            Err(ProfileError::UnsupportedFormat(4))
+            Profile::from_sector(8, &sector),
+            Err(ProfileError::UnsupportedFormat(8))
         );
         assert!(matches!(
             Profile::from_sector(7, &sector[..200]),
@@ -963,7 +992,7 @@ pub(crate) mod tests {
     #[test]
     fn the_factory_light_is_a_cyan_to_pink_wave() {
         assert_eq!(
-            factory().lighting(),
+            factory().lighting(0),
             Lighting::TwoColour {
                 first: [0x3f, 0xe1, 0xff],
                 second: [0xfe, 0xab, 0xfd],
@@ -973,7 +1002,7 @@ pub(crate) mod tests {
         );
         // Written back unchanged, byte for byte.
         let mut p = factory();
-        p.set_lighting(p.lighting());
+        p.set_lighting(0, p.lighting(0));
         assert_eq!(
             p.to_sector()[..PROFILE_SIZE - 2],
             hex(G305X_FACTORY)[..PROFILE_SIZE - 2]

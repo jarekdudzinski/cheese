@@ -34,6 +34,9 @@ pub mod feature {
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
     /// Lighting on older mice (G703).
     pub const COLOR_LED_EFFECTS: u16 = 0x8070;
+    /// Where a 0x8070 zone is (from its zone info): the logo. The G305's
+    /// only zone, the DPI indicator, has no location of its own.
+    pub const LED_LOCATION_LOGO: u16 = 0x0002;
     /// RGB lighting; mice without it or 0x8070 (the G305) have only a DPI
     /// indicator.
     pub const RGB_EFFECTS: u16 = 0x8071;

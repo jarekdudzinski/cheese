@@ -16,13 +16,28 @@ Cheese edits the profiles stored inside a Logitech mouse: DPI steps, buttons, re
 
 ## Supported mice
 
+Tried with a real mouse:
+
 | Mouse | Profile format |
 |---|---|
 | G305 X Superlight (Lightspeed) | 7 |
 | G305 Lightspeed | 3 |
-| G703 / G703 Hero (Lightspeed or cable), not yet tried with a mouse | probably 3 |
 
-Other mice with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–3 or 6–7 will probably work, since they share these layouts. Mice in other formats are detected, but Cheese refuses to edit them.
+Expected to work from public protocol information, but not yet tried with a mouse (reports welcome):
+
+| Mouse | Profile format |
+|---|---|
+| PRO X Superlight 2, 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 |
+| PRO 2 Lightspeed | 6 or 7 |
+| PRO X2 Superstrike, PRO X3 Superstrike | probably 6 or 7 |
+| G305 X | probably 7 |
+| G309 Lightspeed | not known |
+| G502 X, G502 X Lightspeed, G502 X Plus | 5 |
+| G502, G502 Lightspeed, G403, G703, G903 | probably 3 |
+| G705 | not known |
+| G203 | 4 |
+
+Cheese edits any mouse with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–7 with 255-byte profiles; other mice are detected, but Cheese refuses to edit them. Lighting is offered where its place in the profile is known: RGB mice in formats 6–7, and the logo light of older mice such as the G703. Other mice keep their lighting as it is.
 
 
 ## Install (Linux)

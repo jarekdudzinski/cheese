@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use cheese_core::dpi::DpiRanges;
 use cheese_core::hidpp::{self, Reply, Request, feature};
 use cheese_core::profile::{
-    self, DIRECTORY_SECTOR, LightingFeature, Profile, ROM_DIRECTORY_SECTOR, RateSlot,
-    parse_directory, sector_crc_ok,
+    self, DIRECTORY_SECTOR, LIGHT_SLOTS, Light, LightingFeature, Profile, ROM_DIRECTORY_SECTOR,
+    RateSlot, parse_directory, sector_crc_ok,
 };
 
 /// How long to wait for a device's answer. A sleeping wireless mouse needs
@@ -263,14 +263,35 @@ impl Mouse {
         (1..=100).contains(&percent).then_some(percent)
     }
 
-    fn lighting_feature(&mut self, transport: &mut dyn Transport) -> Option<LightingFeature> {
+    /// The light worth editing in profiles of `format`, if any.
+    fn light(&mut self, transport: &mut dyn Transport, format: u8) -> Option<Light> {
         if self.has(transport, feature::RGB_EFFECTS) {
-            Some(LightingFeature::Rgb)
-        } else if self.has(transport, feature::COLOR_LED_EFFECTS) {
-            Some(LightingFeature::ColourLed)
-        } else {
-            None
+            return profile::rgb_light_slot(format).map(|slot| Light {
+                feature: LightingFeature::Rgb,
+                slot,
+            });
         }
+        if !self.has(transport, feature::COLOR_LED_EFFECTS) {
+            return None;
+        }
+        // Zone n's effect is profile light slot n, as libratbag has it.
+        // Only a logo zone counts: the G305 has the feature for its DPI
+        // indicator alone.
+        let zones = self
+            .call(transport, feature::COLOR_LED_EFFECTS, 0, &[])
+            .ok()?[0];
+        (0..zones.min(LIGHT_SLOTS as u8)).find_map(|zone| {
+            // Zone info: zone, location (BE), effect count, persistence.
+            let info = self
+                .call(transport, feature::COLOR_LED_EFFECTS, 1, &[zone, 0xff, 0])
+                .ok()?;
+            (u16::from_be_bytes([info[1], info[2]]) == feature::LED_LOCATION_LOGO).then_some(
+                Light {
+                    feature: LightingFeature::ColourLed,
+                    slot: usize::from(zone),
+                },
+            )
+        })
     }
 
     fn dpi_ranges(&mut self, transport: &mut dyn Transport) -> Option<DpiRanges> {
@@ -470,6 +491,7 @@ impl Mouse {
             .name(transport)
             .unwrap_or_else(|_| "Logitech mouse".to_owned());
         let memory = self.memory_info(transport)?;
+        let light = self.light(transport, memory.format);
         let mode = self.call(transport, feature::ONBOARD_PROFILES, onboard::GET_MODE, &[])?[0];
         let current = self.call(
             transport,
@@ -486,7 +508,7 @@ impl Mouse {
             factory: self.read_factory(transport, &memory)?,
             dpi_ranges: self.dpi_ranges(transport),
             report_rates: self.report_rates(transport),
-            lighting: self.lighting_feature(transport),
+            lighting: light,
             memory,
         })
     }
@@ -605,9 +627,10 @@ pub struct MouseState {
     pub name: String,
     pub battery: Option<u8>,
     pub memory: MemoryInfo,
-    /// The mouse's lighting feature (0x8071 or 0x8070); `None` when it has
-    /// no light worth editing (only a DPI indicator).
-    pub lighting: Option<LightingFeature>,
+    /// The light the editor offers; `None` when the mouse has none worth
+    /// editing (only a DPI indicator) or where its profiles keep it is not
+    /// known. Profiles then keep their lighting as read.
+    pub lighting: Option<Light>,
     /// False when software controls the mouse instead of its profiles.
     pub onboard_mode: bool,
     /// Sector of the profile the mouse runs from now.

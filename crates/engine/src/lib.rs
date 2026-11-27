@@ -344,13 +344,11 @@ impl Engine {
                 }
             }
             Command::SetLighting(lighting) => {
-                let offered = self
-                    .state
-                    .as_ref()
-                    .and_then(|s| s.lighting)
-                    .is_some_and(|f| f.offers(lighting));
-                if offered && let Some(p) = self.draft_profile_mut() {
-                    p.set_lighting(lighting);
+                let light = self.state.as_ref().and_then(|s| s.lighting);
+                if let Some(light) = light.filter(|l| l.feature.offers(lighting))
+                    && let Some(p) = self.draft_profile_mut()
+                {
+                    p.set_lighting(light.slot, lighting);
                 }
             }
             Command::SetEnabled(enabled) => {
