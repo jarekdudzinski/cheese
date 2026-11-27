@@ -14,26 +14,21 @@ Cheese edits the profiles stored inside a Logitech mouse. Settings are written i
 
 ## Supported mice
 
-Tried with a real mouse:
+**Tested** mice were tried with a real mouse. **Experimental** ones are expected to work from public protocol information but have not been tried yet ([reports welcome](#send-a-report)).
 
-| Mouse | Format | Tried |
+| Mouse model | Format | Status |
 |---|---|---|
-| G305 X Superlight (Lightspeed) | 7 | read and save |
-| G305 Lightspeed | 3 | read |
-| G102 LIGHTSYNC | 4 | read |
-
-Expected to work from public protocol information, not yet tried ([reports welcome](#send-a-report)):
-
-| Mouse | Format |
-|---|---|
-| PRO X Superlight 2, 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 |
-| PRO 2 Lightspeed | 6 or 7 |
-| PRO X2 Superstrike, PRO X3 Superstrike | probably 6 or 7 |
-| G305 X | probably 7 |
-| G309 Lightspeed, G705 | not known |
-| G502 X, G502 X Lightspeed, G502 X Plus | 5 |
-| G502, G502 Lightspeed, G403, G703, G903 | probably 3 |
-| G203 | 4 |
+| G305 X Superlight (Lightspeed) | 7 | tested |
+| G305 Lightspeed | 3 | tested |
+| G102 LIGHTSYNC | 4 | tested |
+| PRO X Superlight 2, 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 | experimental |
+| PRO 2 Lightspeed | 6 or 7 | experimental |
+| PRO X2 Superstrike, PRO X3 Superstrike | probably 6 or 7 | experimental |
+| G305 X | probably 7 | experimental |
+| G309 Lightspeed, G705 | not known | experimental |
+| G502 X, G502 X Lightspeed, G502 X Plus | 5 | experimental |
+| G502, G502 Lightspeed, G403, G703, G903 | probably 3 | experimental |
+| G203 | 4 | experimental |
 
 Any mouse with onboard profiles (HID++ 2.0 feature 0x8100, formats 1–7) can be edited; other mice are detected but left alone. Lighting is offered only where its place in the profile is known; otherwise it is kept as it is.
 
