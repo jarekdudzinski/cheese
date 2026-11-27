@@ -21,13 +21,14 @@ Cheese edits the profiles stored inside a Logitech mouse. Settings are written i
 | G305 X Superlight (Lightspeed) | 7 | tested |
 | G305 Lightspeed | 3 | tested |
 | G102 LIGHTSYNC | 4 | tested |
+| G703 | probably 3 | tested |
 | PRO X Superlight 2, 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 | experimental |
 | PRO 2 Lightspeed | 6 or 7 | experimental |
 | PRO X2 Superstrike, PRO X3 Superstrike | probably 6 or 7 | experimental |
 | G305 X | probably 7 | experimental |
 | G309 Lightspeed, G705 | not known | experimental |
 | G502 X, G502 X Lightspeed, G502 X Plus | 5 | experimental |
-| G502, G502 Lightspeed, G403, G703, G903 | probably 3 | experimental |
+| G502, G502 Lightspeed, G403, G903 | probably 3 | experimental |
 | G203 | 4 | experimental |
 
 Any mouse with onboard profiles (HID++ 2.0 feature 0x8100, formats 1–7) can be edited; other mice are detected but left alone. Lighting is offered only where its place in the profile is known; otherwise it is kept as it is.
