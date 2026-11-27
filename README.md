@@ -56,6 +56,10 @@ sudo cp packaging/linux/70-cheese.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
+## macOS (experimental)
+
+macOS support is new and has not been tried with a mouse yet. There is no download: build it from source (below), which also needs Xcode's command line tools. If macOS blocks access to the mouse, allow Cheese, or the terminal you start it from, under System Settings > Privacy & Security > Input Monitoring.
+
 ## Build
 
 Needs Rust; `rust-toolchain.toml` pins the version, so rustup installs it automatically.

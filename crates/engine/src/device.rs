@@ -62,7 +62,7 @@ pub trait Transport: Send {
 
 /// An opened HID++ interface, as found by the platform or made by a test.
 pub struct Node {
-    /// Where it is, for messages (`/dev/hidraw2`).
+    /// Where it is, for messages (`/dev/hidraw2`, or the product name on macOS).
     pub label: String,
     pub transport: Box<dyn Transport>,
 }

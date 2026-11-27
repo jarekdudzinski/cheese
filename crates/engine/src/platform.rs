@@ -1,9 +1,9 @@
 //! Everything that differs between Windows, macOS and Linux. Nothing else in
 //! the project branches on the OS.
 //!
-//! Only Linux can reach the mouse so far: it reads `/dev/hidraw*` directly.
-//! Windows and macOS will need a HID library (hidapi) behind the same
-//! [`Transport`](crate::device::Transport) trait.
+//! Linux reads `/dev/hidraw*` directly and macOS goes through hidapi, both
+//! behind the [`Transport`](crate::device::Transport) trait. Windows cannot
+//! reach the mouse yet.
 
 use std::path::PathBuf;
 
@@ -37,11 +37,15 @@ pub fn discover() -> Discovery {
     {
         linux::discover()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        macos::discover()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         Discovery {
             nodes: Vec::new(),
-            problems: vec!["This version can only reach the mouse on Linux.".to_owned()],
+            problems: vec!["This version can only reach the mouse on Linux and macOS.".to_owned()],
         }
     }
 }
@@ -172,5 +176,97 @@ mod linux {
             let n = self.file.read(&mut buffer)?;
             Ok(Some(buffer[..n].to_vec()))
         }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::io;
+    use std::time::Duration;
+
+    use cheese_core::hidpp;
+    use hidapi::{HidApi, HidDevice, HidError};
+
+    use crate::Discovery;
+    use crate::device::{Node, Transport};
+
+    const LOGITECH_VENDOR: u16 = 0x046d;
+    /// The vendor usage page and usage under which receivers and cabled mice
+    /// declare HID++ long reports. macOS lists one entry per usage, so this
+    /// picks the HID++ interface without opening the others (opening a
+    /// keyboard or mouse interface needs the Input Monitoring permission).
+    const HIDPP_USAGE_PAGE: u16 = 0xff00;
+    const HIDPP_LONG_USAGE: u16 = 0x0002;
+    /// Largest report a HID++ interface sends.
+    const MAX_REPORT: usize = 64;
+
+    pub fn discover() -> Discovery {
+        let mut discovery = Discovery {
+            nodes: Vec::new(),
+            problems: Vec::new(),
+        };
+        // Listing opens nothing.
+        let api = match HidApi::new() {
+            Ok(api) => api,
+            Err(e) => {
+                discovery
+                    .problems
+                    .push(format!("The USB devices could not be listed: {e}"));
+                return discovery;
+            }
+        };
+        for info in api.device_list().filter(|info| {
+            info.vendor_id() == LOGITECH_VENDOR
+                && info.usage_page() == HIDPP_USAGE_PAGE
+                && info.usage() == HIDPP_LONG_USAGE
+        }) {
+            let label = format!(
+                "{} ({:04x}:{:04x})",
+                info.product_string().unwrap_or("Logitech device"),
+                info.vendor_id(),
+                info.product_id()
+            );
+            // The build shares devices (`macos-shared-device`), so opening
+            // never takes the receiver away from the system.
+            match info.open_device(&api) {
+                Ok(device) => discovery.nodes.push(Node {
+                    label,
+                    transport: Box::new(Hid { device }),
+                }),
+                Err(e) => discovery.problems.push(format!(
+                    "{label} could not be opened: {e}. If macOS blocked it, allow Cheese under System Settings > Privacy & Security > Input Monitoring, then open Cheese again."
+                )),
+            }
+        }
+        discovery
+    }
+
+    struct Hid {
+        device: HidDevice,
+    }
+
+    impl Transport for Hid {
+        fn write(&mut self, report: &[u8]) -> io::Result<()> {
+            debug_assert_eq!(report.first(), Some(&hidpp::REPORT_LONG));
+            self.device.write(report).map(drop).map_err(to_io)
+        }
+
+        fn read(&mut self, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+            // Rounded up, so a wait under a millisecond does not become none.
+            let millis = i32::try_from(timeout.as_micros().div_ceil(1000)).unwrap_or(i32::MAX);
+            let mut buffer = [0u8; MAX_REPORT];
+            let n = self
+                .device
+                .read_timeout(&mut buffer, millis)
+                .map_err(to_io)?;
+            Ok((n > 0).then(|| buffer[..n].to_vec()))
+        }
+    }
+
+    /// hidapi reports an unplugged receiver only as a failed read or write.
+    fn to_io(e: HidError) -> io::Error {
+        io::Error::other(format!(
+            "the receiver could not be reached (was it unplugged?): {e}"
+        ))
     }
 }
