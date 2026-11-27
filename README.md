@@ -59,8 +59,6 @@ sudo cp packaging/linux/70-cheese.rules /etc/udev/rules.d/
 sudo udevadm control --reload
 ```
 
-**macOS (experimental, not yet tried with a mouse):** build from source; needs Xcode's command line tools. If access is blocked, allow Cheese (or your terminal) under System Settings > Privacy & Security > Input Monitoring.
-
 ## Build
 
 Needs Rust; `rust-toolchain.toml` pins the version.
