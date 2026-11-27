@@ -1,4 +1,5 @@
-//! Engine tests against a simulated G305 X behind a receiver.
+//! Engine tests against simulated mice: a G305 X and a G305 behind a
+//! receiver, and a G703 on a cable.
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
@@ -7,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cheese_core::profile::{
-    Binding, DIRECTORY_SECTOR, Lighting, Special, parse_directory, sector_crc_ok,
+    Binding, DIRECTORY_SECTOR, Lighting, LightingFeature, Special, parse_directory, sector_crc_ok,
 };
 
 use super::*;
@@ -54,6 +55,9 @@ fn hex(text: &str) -> Vec<u8> {
 
 /// What the simulated mouse holds; shared so tests can look inside.
 struct FakeMouse {
+    /// Device index it answers at: 1 behind a receiver, 0xff on a cable.
+    device: u8,
+    name: &'static [u8],
     features: Vec<u16>,
     /// Profile slots and the description reply's other fields.
     profile_count: u8,
@@ -82,11 +86,27 @@ impl FakeMouse {
         mouse
     }
 
+    /// A G703 on its cable, with the features Solaar lists for it: battery
+    /// voltage (0x1001) and colour LED effects (0x8070). Its real profile
+    /// format and factory sector are not known here; format 3 and the G305's
+    /// factory sector stand in.
+    fn g703() -> Self {
+        let mut mouse = Self::g305();
+        mouse.device = 0xff;
+        mouse.name = b"G703 LIGHTSPEED Wireless Gaming Mouse";
+        mouse.features = vec![
+            0x0000, 0x0001, 0x0005, 0x1001, 0x2201, 0x8060, 0x8100, 0x8110, 0x8070,
+        ];
+        mouse
+    }
+
     fn new() -> Self {
         let mut rom_directory = vec![0xff; SECTOR];
         rom_directory[..4].copy_from_slice(&[0x01, 0x01, 0x01, 0xff]);
         let memory = HashMap::from([(0x0100, rom_directory), (FACTORY_SECTOR, hex(FACTORY))]);
         Self {
+            device: 1,
+            name: b"G305 X SUPERLIGHT",
             features: vec![
                 0x0000, 0x0001, 0x0005, 0x1004, 0x2202, 0x8061, 0x8100, 0x8110, 0x8071,
             ],
@@ -119,11 +139,10 @@ impl FakeMouse {
             r.resize(20, 0);
             r
         };
-        if device == 0xff {
-            return error_v1(0x01);
-        }
-        if device != 1 {
-            return error_v1(0x09);
+        if device != self.device {
+            // The receiver itself (0xff) answers HID++ 1.0; empty slots
+            // report an unknown device.
+            return error_v1(if device == 0xff { 0x01 } else { 0x09 });
         }
         let Some(&feature) = self.features.get(usize::from(index)) else {
             return error_v2(0x06);
@@ -138,11 +157,8 @@ impl FakeMouse {
                 ])
             }
             (0x0000, 1) => Ok(vec![4, 2, params[2]]),
-            (0x0005, 0) => Ok(vec![17]),
-            (0x0005, 1) => {
-                let name = b"G305 X SUPERLIGHT";
-                Ok(name[usize::from(params[0]).min(name.len())..].to_vec())
-            }
+            (0x0005, 0) => Ok(vec![self.name.len() as u8]),
+            (0x0005, 1) => Ok(self.name[usize::from(params[0]).min(self.name.len())..].to_vec()),
             (0x1004, 1) => Ok(vec![61, 4]),
             (0x2202, 2) => {
                 let list = hex(DPI_LIST);
@@ -167,6 +183,8 @@ impl FakeMouse {
             ]),
             // The G305's older features.
             (0x1000, 0) => Ok(vec![90, 50, 0]),
+            // The G703's: 3795 mV, discharging.
+            (0x1001, 0) => Ok(vec![0x0e, 0xd3, 0]),
             (0x2201, 1) => Ok(vec![0, 0x00, 0xc8, 0xe0, 0x32, 0x2e, 0xe0, 0, 0]),
             (0x8060, 0) => Ok(vec![0x8b]),
             (0x8100, 1) => {
@@ -246,9 +264,12 @@ struct FakeTransport {
 
 impl Transport for FakeTransport {
     fn write(&mut self, report: &[u8]) -> io::Result<()> {
-        // A notification first, as a real receiver sends them at any time.
-        self.pending.push_back(vec![0x11, 1, 0x08, 0x00, 61, 0, 0]);
-        let answer = self.mouse.lock().unwrap().answer(report);
+        let mut mouse = self.mouse.lock().unwrap();
+        // A notification first, as a real device sends them at any time.
+        self.pending
+            .push_back(vec![0x11, mouse.device, 0x08, 0x00, 61, 0, 0]);
+        let answer = mouse.answer(report);
+        drop(mouse);
         self.pending.push_back(answer);
         Ok(())
     }
@@ -262,7 +283,7 @@ impl Transport for FakeTransport {
         if mouse.spying
             && let (Some(index), Some(mask)) = (index, mouse.spy_events.pop_front())
         {
-            let mut event = vec![0x11, 1, index as u8, 0x00, mask[0], mask[1]];
+            let mut event = vec![0x11, mouse.device, index as u8, 0x00, mask[0], mask[1]];
             event.resize(20, 0);
             return Ok(Some(event));
         }
@@ -638,4 +659,37 @@ fn closing_the_app_while_identifying_stops_the_mouses_reporting() {
         assert!(start.elapsed() < TIMEOUT, "reporting was never stopped");
         thread::sleep(Duration::from_millis(2));
     }
+}
+
+#[test]
+fn a_wired_g703_is_read_and_its_light_set_through_its_older_features() {
+    let (mut engine, mouse) = engine_with(FakeMouse::g703());
+    let state = engine.mouse().expect("the G703 loads");
+    assert_eq!(state.name, "G703 LIGHTSPEED Wireless Gaming Mouse");
+    assert_eq!(state.battery, Some(45));
+    assert_eq!(state.lighting, Some(LightingFeature::ColourLed));
+
+    engine.execute(Command::CreateProfile(ProfileSource::Factory));
+    let red = Lighting::Static {
+        colour: [255, 0, 0],
+    };
+    engine.execute(Command::SetLighting(red));
+    // The two-colour wave needs feature 0x8071, which the G703 lacks.
+    engine.execute(Command::SetLighting(Lighting::TwoColour {
+        first: [0; 3],
+        second: [255; 3],
+        period_ms: 5000,
+        brightness: 100,
+    }));
+    assert_eq!(engine.draft(0).unwrap().lighting(), red);
+    run(&mut engine, Command::Save);
+
+    assert_eq!(engine.error(), None);
+    let fake = mouse.lock().unwrap();
+    assert_eq!(fake.written, [1, DIRECTORY_SECTOR]);
+    assert!(sector_crc_ok(&fake.sector(1)));
+    assert_eq!(fake.sector(1)[208..212], [0x01, 255, 0, 0]);
+    assert_eq!(fake.current, 1);
+    drop(fake);
+    assert_eq!(engine.draft(0).unwrap().lighting(), red);
 }

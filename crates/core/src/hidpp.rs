@@ -23,6 +23,8 @@ pub mod feature {
     pub const DEVICE_NAME: u16 = 0x0005;
     /// Battery level on older mice (G305).
     pub const BATTERY_STATUS: u16 = 0x1000;
+    /// Battery as a voltage on older Lightspeed mice (G703).
+    pub const BATTERY_VOLTAGE: u16 = 0x1001;
     pub const UNIFIED_BATTERY: u16 = 0x1004;
     /// DPI list on older mice (G305).
     pub const ADJUSTABLE_DPI: u16 = 0x2201;
@@ -30,7 +32,10 @@ pub mod feature {
     /// Report rates on older mice (G305).
     pub const REPORT_RATE: u16 = 0x8060;
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
-    /// RGB lighting; mice without it (the G305) have only a DPI indicator.
+    /// Lighting on older mice (G703).
+    pub const COLOR_LED_EFFECTS: u16 = 0x8070;
+    /// RGB lighting; mice without it or 0x8070 (the G305) have only a DPI
+    /// indicator.
     pub const RGB_EFFECTS: u16 = 0x8071;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
     /// Reports physical button presses (used to identify buttons).
@@ -145,6 +150,38 @@ pub fn descriptor_has_hidpp(descriptor: &[u8]) -> bool {
     long_report && vendor_page
 }
 
+/// The charge in percent of a mouse that reports its battery as a voltage
+/// (feature 0x1001, millivolts big-endian), estimated along the discharge
+/// curve Solaar uses for the same feature.
+pub fn battery_percent_from_millivolts(millivolts: u16) -> u8 {
+    const CURVE: [(u16, u8); 13] = [
+        (4186, 100),
+        (4067, 90),
+        (3989, 80),
+        (3922, 70),
+        (3859, 60),
+        (3811, 50),
+        (3778, 40),
+        (3751, 30),
+        (3717, 20),
+        (3671, 10),
+        (3646, 5),
+        (3579, 2),
+        (3500, 0),
+    ];
+    if millivolts >= CURVE[0].0 {
+        return 100;
+    }
+    for pair in CURVE.windows(2) {
+        let ((high_mv, high), (low_mv, low)) = (pair[0], pair[1]);
+        if millivolts >= low_mv {
+            let span = u32::from(high - low) * u32::from(millivolts - low_mv);
+            return low + (span / u32::from(high_mv - low_mv)) as u8;
+        }
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,6 +239,16 @@ mod tests {
         assert_eq!(spy_buttons(&[0x01, 0x00], 6), [0]);
         assert_eq!(spy_buttons(&[0x00, 0x00], 6), []);
         assert_eq!(spy_buttons(&[], 6), []);
+    }
+
+    #[test]
+    fn a_battery_voltage_becomes_a_percentage() {
+        assert_eq!(battery_percent_from_millivolts(4200), 100);
+        assert_eq!(battery_percent_from_millivolts(3811), 50);
+        // Halfway between 3811 mV (50%) and 3778 mV (40%), rounded down.
+        assert_eq!(battery_percent_from_millivolts(3795), 45);
+        assert_eq!(battery_percent_from_millivolts(3500), 0);
+        assert_eq!(battery_percent_from_millivolts(3000), 0);
     }
 
     #[test]

@@ -46,11 +46,11 @@ pub(crate) fn settings_column(
             }
         });
 
-    if state.lighting {
+    if let Some(feature) = state.lighting {
         ui.add_space(12.0);
         ui.label(RichText::new("Lighting").strong());
         ui.add_space(4.0);
-        lighting_editor(ui, profile.lighting(), commands);
+        lighting_editor(ui, feature, profile.lighting(), commands);
     }
 }
 

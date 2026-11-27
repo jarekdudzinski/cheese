@@ -47,7 +47,7 @@ fn print_mouse(engine: &Engine) {
         state.battery
     );
     println!(
-        "{:?}, lighting {}, onboard mode {}, active sector {:#06x}",
+        "{:?}, lighting {:?}, onboard mode {}, active sector {:#06x}",
         state.memory, state.lighting, state.onboard_mode, state.active_sector
     );
     let ranges = state.dpi_ranges.as_ref();

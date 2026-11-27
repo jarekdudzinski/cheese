@@ -3,9 +3,9 @@
 //!
 //! Mice differ in which features they have. Each capability is read with
 //! the newer feature when the mouse has it and the older one otherwise
-//! (battery 0x1004 / 0x1000, DPI list 0x2202 / 0x2201, report rates
-//! 0x8061 / 0x8060); a new mouse with yet another feature gets another
-//! branch in the matching function here.
+//! (battery 0x1004 / 0x1000 / 0x1001, DPI list 0x2202 / 0x2201, report
+//! rates 0x8061 / 0x8060, lighting 0x8071 / 0x8070); a new mouse with yet
+//! another feature gets another branch in the matching function here.
 //!
 //! Everything here blocks; it runs on the `mouse-io` thread only.
 
@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 use cheese_core::dpi::DpiRanges;
 use cheese_core::hidpp::{self, Reply, Request, feature};
 use cheese_core::profile::{
-    self, DIRECTORY_SECTOR, Profile, ROM_DIRECTORY_SECTOR, RateSlot, parse_directory, sector_crc_ok,
+    self, DIRECTORY_SECTOR, LightingFeature, Profile, ROM_DIRECTORY_SECTOR, RateSlot,
+    parse_directory, sector_crc_ok,
 };
 
 /// How long to wait for a device's answer. A sleeping wireless mouse needs
@@ -247,13 +248,29 @@ impl Mouse {
     fn battery_percent(&mut self, transport: &mut dyn Transport) -> Option<u8> {
         // Unified battery (function 1) and the older battery status
         // (function 0) both start with the charge in percent.
-        let data = if self.has(transport, feature::UNIFIED_BATTERY) {
+        let percent = if self.has(transport, feature::UNIFIED_BATTERY) {
             self.call(transport, feature::UNIFIED_BATTERY, 1, &[])
-                .ok()?
+                .ok()?[0]
+        } else if self.has(transport, feature::BATTERY_STATUS) {
+            self.call(transport, feature::BATTERY_STATUS, 0, &[]).ok()?[0]
         } else {
-            self.call(transport, feature::BATTERY_STATUS, 0, &[]).ok()?
+            // Battery voltage (function 0): millivolts big-endian, then flags.
+            let data = self
+                .call(transport, feature::BATTERY_VOLTAGE, 0, &[])
+                .ok()?;
+            hidpp::battery_percent_from_millivolts(u16::from_be_bytes([data[0], data[1]]))
         };
-        (1..=100).contains(&data[0]).then_some(data[0])
+        (1..=100).contains(&percent).then_some(percent)
+    }
+
+    fn lighting_feature(&mut self, transport: &mut dyn Transport) -> Option<LightingFeature> {
+        if self.has(transport, feature::RGB_EFFECTS) {
+            Some(LightingFeature::Rgb)
+        } else if self.has(transport, feature::COLOR_LED_EFFECTS) {
+            Some(LightingFeature::ColourLed)
+        } else {
+            None
+        }
     }
 
     fn dpi_ranges(&mut self, transport: &mut dyn Transport) -> Option<DpiRanges> {
@@ -469,7 +486,7 @@ impl Mouse {
             factory: self.read_factory(transport, &memory)?,
             dpi_ranges: self.dpi_ranges(transport),
             report_rates: self.report_rates(transport),
-            lighting: self.has(transport, feature::RGB_EFFECTS),
+            lighting: self.lighting_feature(transport),
             memory,
         })
     }
@@ -588,9 +605,9 @@ pub struct MouseState {
     pub name: String,
     pub battery: Option<u8>,
     pub memory: MemoryInfo,
-    /// Whether the profile's lighting is worth editing: the mouse has RGB
-    /// lighting (feature 0x8071).
-    pub lighting: bool,
+    /// The mouse's lighting feature (0x8071 or 0x8070); `None` when it has
+    /// no light worth editing (only a DPI indicator).
+    pub lighting: Option<LightingFeature>,
     /// False when software controls the mouse instead of its profiles.
     pub onboard_mode: bool,
     /// Sector of the profile the mouse runs from now.

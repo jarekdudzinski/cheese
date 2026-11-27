@@ -492,6 +492,28 @@ pub enum Lighting {
     Other([u8; LIGHTING_SIZE]),
 }
 
+/// The lighting feature a mouse has, which decides the effects its
+/// profiles can show. Both keep the effect in the same profile block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LightingFeature {
+    /// Feature 0x8070, on older mice (G703): off, static and breathing.
+    ColourLed,
+    /// Feature 0x8071 (G305 X), which adds the two-colour wave.
+    Rgb,
+}
+
+impl LightingFeature {
+    /// Whether a profile may be set to `lighting`. Unknown effects are only
+    /// ever kept as read.
+    pub fn offers(self, lighting: Lighting) -> bool {
+        match lighting {
+            Lighting::Off | Lighting::Static { .. } | Lighting::Breathing { .. } => true,
+            Lighting::TwoColour { .. } => self == Self::Rgb,
+            Lighting::Other(_) => false,
+        }
+    }
+}
+
 const EFFECT_OFF: u8 = 0x00;
 const EFFECT_STATIC: u8 = 0x01;
 const EFFECT_BREATHING: u8 = 0x0a;
@@ -988,6 +1010,23 @@ pub(crate) mod tests {
                 brightness: 1,
             }
         );
+    }
+
+    #[test]
+    fn the_two_colour_wave_needs_rgb_lighting() {
+        let wave = Lighting::TwoColour {
+            first: [0; 3],
+            second: [255; 3],
+            period_ms: 5000,
+            brightness: 100,
+        };
+        let red = Lighting::Static {
+            colour: [255, 0, 0],
+        };
+        assert!(LightingFeature::Rgb.offers(wave));
+        assert!(!LightingFeature::ColourLed.offers(wave));
+        assert!(LightingFeature::ColourLed.offers(red));
+        assert!(!LightingFeature::Rgb.offers(Lighting::Other([0x15; 11])));
     }
 
     #[test]

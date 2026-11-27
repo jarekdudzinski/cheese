@@ -85,7 +85,7 @@ pub enum Command {
     SetName(String),
     /// The main light's effect. Unknown effects (`Lighting::Other`) are
     /// refused: they can only be kept, not chosen. Ignored for mice without
-    /// RGB lighting.
+    /// lighting, and for effects their lighting feature lacks.
     SetLighting(Lighting),
     /// Whether profile switching visits the selected slot.
     SetEnabled(bool),
@@ -344,11 +344,12 @@ impl Engine {
                 }
             }
             Command::SetLighting(lighting) => {
-                let has_lighting = self.state.as_ref().is_some_and(|s| s.lighting);
-                if has_lighting
-                    && !matches!(lighting, Lighting::Other(_))
-                    && let Some(p) = self.draft_profile_mut()
-                {
+                let offered = self
+                    .state
+                    .as_ref()
+                    .and_then(|s| s.lighting)
+                    .is_some_and(|f| f.offers(lighting));
+                if offered && let Some(p) = self.draft_profile_mut() {
                     p.set_lighting(lighting);
                 }
             }

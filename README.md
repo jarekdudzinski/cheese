@@ -11,7 +11,7 @@ Cheese edits the profiles stored inside a Logitech mouse: DPI steps, buttons, re
 - **Identify buttons:** press buttons on the mouse and Cheese highlights their rows.
 - **Profiles:** create them from the factory settings or copy them, name them, choose which ones the profile button cycles through, delete them, and pick the active one.
 - **Report rate:** wireless and wired, up to what the mouse supports (8000 Hz on the G305 X).
-- **Lighting** on mice with RGB: off, static colour, breathing, or a two-colour wave.
+- **Lighting** on mice with a light: off, static colour, breathing, or (on newer mice) a two-colour wave.
 
 
 ## Supported mice
@@ -20,6 +20,7 @@ Cheese edits the profiles stored inside a Logitech mouse: DPI steps, buttons, re
 |---|---|
 | G305 X Superlight (Lightspeed) | 7 |
 | G305 Lightspeed | 3 |
+| G703 / G703 Hero (Lightspeed or cable), not yet tried with a mouse | probably 3 |
 
 Other mice with onboard profiles (HID++ 2.0 feature 0x8100) in formats 1–3 or 6–7 will probably work, since they share these layouts. Mice in other formats are detected, but Cheese refuses to edit them.
 
