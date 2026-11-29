@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::io;
+use std::thread;
 use std::time::{Duration, Instant};
 
 use cheese_core::dpi::DpiRanges;
@@ -24,6 +25,15 @@ use cheese_core::profile::{
 /// up to about a second to wake; empty receiver slots and unknown requests
 /// are answered at once with an error, so the wait costs nothing there.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+/// The pauses before sending a rejected request again. Linux reports a USB
+/// device that turns a request down as a broken pipe; a rescan by hand has
+/// then been seen to work, so the refusal passes.
+const SEND_RETRY_PAUSES: [Duration; 4] = [
+    Duration::from_millis(50),
+    Duration::from_millis(100),
+    Duration::from_millis(200),
+    Duration::from_millis(400),
+];
 /// Software id this app puts in its requests (the kernel driver uses 1).
 pub(crate) const SOFTWARE_ID: u8 = 0x0b;
 /// Bytes per memory read or write request of the onboard-profiles feature.
@@ -102,13 +112,34 @@ impl From<io::Error> for DeviceError {
 
 type Result<T> = std::result::Result<T, DeviceError>;
 
+/// Sends one report, trying again after a pause while it is rejected with
+/// a broken pipe. A rejected report never reached the mouse, so sending it
+/// again repeats nothing.
+fn send(transport: &mut dyn Transport, report: &[u8]) -> io::Result<()> {
+    let mut pauses = SEND_RETRY_PAUSES.iter();
+    loop {
+        let Err(e) = transport.write(report) else {
+            return Ok(());
+        };
+        match pauses.next() {
+            Some(&pause) if e.kind() == io::ErrorKind::BrokenPipe => thread::sleep(pause),
+            _ => {
+                return Err(io::Error::new(
+                    e.kind(),
+                    format!("sending a request failed: {e}"),
+                ));
+            }
+        }
+    }
+}
+
 /// Sends `request` and waits for its answer, skipping unrelated reports.
 fn exchange(
     transport: &mut dyn Transport,
     request: &Request,
     timeout: Duration,
 ) -> Result<Vec<u8>> {
-    transport.write(&request.to_report())?;
+    send(transport, &request.to_report())?;
     let deadline = Instant::now() + timeout;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());

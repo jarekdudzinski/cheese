@@ -93,6 +93,8 @@ struct FakeMouse {
     spying: bool,
     /// Button-spy events still to send: the two mask bytes.
     spy_events: VecDeque<[u8; 2]>,
+    /// How many of the next reports are rejected with a broken pipe.
+    rejects: usize,
 }
 
 impl FakeMouse {
@@ -179,6 +181,7 @@ impl FakeMouse {
             written: Vec::new(),
             spying: false,
             spy_events: VecDeque::new(),
+            rejects: 0,
         }
     }
 
@@ -365,6 +368,11 @@ struct FakeTransport {
 impl Transport for FakeTransport {
     fn write(&mut self, report: &[u8]) -> io::Result<()> {
         let mut mouse = self.mouse.lock().unwrap();
+        if mouse.rejects > 0 {
+            mouse.rejects -= 1;
+            // EPIPE, as hidraw returns it.
+            return Err(io::Error::from_raw_os_error(32));
+        }
         // A notification first, as a real device sends them at any time.
         self.pending
             .push_back(vec![0x11, mouse.device, 0x08, 0x00, 61, 0, 0]);
@@ -646,6 +654,31 @@ fn without_mice_the_problems_are_shown() {
     engine.execute(Command::CreateProfile(ProfileSource::Factory));
     engine.execute(Command::Save);
     assert!(engine.busy().is_none() && engine.draft(0).is_none());
+}
+
+#[test]
+fn a_briefly_rejected_request_is_sent_again() {
+    let mut fake = FakeMouse::new();
+    fake.rejects = 4;
+    let (engine, mouse) = engine_with(fake);
+    assert!(engine.mouse().is_some(), "error: {:?}", engine.error());
+    assert!(engine.problems().is_empty(), "{:?}", engine.problems());
+    assert_eq!(mouse.lock().unwrap().rejects, 0);
+}
+
+#[test]
+fn a_request_that_stays_rejected_is_reported_as_a_failed_send() {
+    let mut fake = FakeMouse::new();
+    fake.rejects = usize::MAX;
+    let (engine, mouse) = engine_with(fake);
+    assert!(engine.mouse().is_none());
+    assert!(
+        engine.problems()[0].starts_with("fake: sending a request failed: "),
+        "{:?}",
+        engine.problems()
+    );
+    // Five tries of the first request, then it gives up.
+    assert_eq!(usize::MAX - mouse.lock().unwrap().rejects, 5);
 }
 
 #[test]

@@ -22,7 +22,8 @@ Cheese edits the profiles stored inside a Logitech mouse. Settings are written i
 | G305 Lightspeed | 3 | tested |
 | G102 LIGHTSYNC | 4 | tested |
 | G703 | 3 | tested |
-| PRO X Superlight 2, 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 | experimental |
+| PRO X Superlight 2 | 7 | tested |
+| PRO X Superlight 2 SE, 2c, 2c SE, 2 DEX, 2 DEX SE | 6 or 7 | experimental |
 | PRO 2 Lightspeed | 6 or 7 | experimental |
 | PRO X2 Superstrike, PRO X3 Superstrike | probably 6 or 7 | experimental |
 | G305 X | probably 7 | experimental |
